@@ -9,10 +9,11 @@
 ├── APP/
 │   └── Core/
 │       ├── Inc/                     应用和 STM32 配置头文件
-│       └── Src/                     程序入口、系统初始化和中断入口
+│       └── Src/                     程序入口、系统初始化、中断入口和 XY2-100 输出胶水
 ├── framework/
-│   ├── conponent/
-│   │   └── cmd/                     命令组件预留目录
+│   ├── component/
+│   │   ├── encode/                  XY2-100 帧编码（角度 → 20 个 BSRR 字）
+│   │   └── pipeline/                任务间共享队列和 FrameBuf
 │   ├── lib/
 │   │   ├── crc/                     CRC 校验
 │   │   ├── fal/                     Flash 设备和分区管理
@@ -31,14 +32,14 @@
 └── Makefile                         固件构建入口
 ```
 
-功能组件目录目前拼写为 `framework/conponent/`，规划名称为 `framework/component/`。现有 `cmd/` 是空目录，命令模块和 FreeRTOS 均尚未接入构建。
+功能组件目录统一为 `framework/component/`。现有 `encode/` 已接入构建，命令模块和 FreeRTOS 均尚未接入。
 
 ## 各层职责
 
 | 层 | 负责内容 | 示例 |
 | --- | --- | --- |
 | `APP` | 组织启动顺序、振镜业务、产品配置和命令处理 | `APP/Core/Src/main.c` 初始化系统时钟、调试串口和 FAL |
-| `framework/component`（规划） | 提供可复用的功能组件 | `cmd` 负责命令解析、注册和分发。FreeRTOS 组件提供内核与芯片移植 |
+| `framework/component` | 提供可复用的功能组件 | `encode` 把已量化的角度编成 XY2-100 帧，`pipeline` 提供单生产者/单消费者队列与 FrameBuf。FreeRTOS 组件提供内核与芯片移植 |
 | `framework/lib` | 提供基础数据处理和存储能力 | CRC、环形缓冲、时间转换和 FAL 分区 API |
 | `framework/bsp` | 提供板级外设接口，管理引脚、时钟、中断及 DMA 等硬件资源 | GPIO、UART、RTC、WDT 和片内 Flash |
 | `Drivers` | 提供芯片厂商的 HAL 和 CMSIS | STM32F4 外设访问和 Cortex-M4 定义 |

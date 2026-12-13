@@ -8,7 +8,7 @@
  * 不必逐个 #include "drv_gpio.h" / "drv_uart.h" ……
  *
  * 包含关系：
- *   drv_gpio.h / drv_uart.h / drv_rtc.h / drv_wdt.h
+ *   drv_gpio.h / drv_uart.h / drv_rtc.h / drv_wdt.h / drv_dma.h
  *     └─ 各自内部已 #include 对应的 drvp_xxx.h（硬件抽象层契约），
  *        上层无需也不应直接包含 drvp_xxx.h。
  *
@@ -20,5 +20,6 @@
 #include "drv_uart.h"
 #include "drv_rtc.h"
 #include "drv_wdt.h"
+#include "drv_dma.h"
 
 #endif /* BSP_H */

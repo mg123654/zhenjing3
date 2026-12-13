@@ -21,24 +21,33 @@ HAL_SOURCES := $(addprefix $(HAL_DIR)/Src/stm32f4xx_hal_,$(addsuffix .c,$(HAL_MO
                $(addprefix $(HAL_DIR)/Src/stm32f4xx_hal_,exti.c uart.c rtc.c rtc_ex.c iwdg.c)
 
 CORE_DIR := APP/Core
-CORE_SOURCES := $(CORE_DIR)/Src/main.c $(CORE_DIR)/Src/stm32f4xx_it.c $(CORE_DIR)/Src/stm32f4xx_hal_msp.c \
+CORE_SOURCES := $(CORE_DIR)/Src/main.c $(CORE_DIR)/Src/app_dma.c \
+                $(CORE_DIR)/Src/stm32f4xx_it.c $(CORE_DIR)/Src/stm32f4xx_hal_msp.c \
                 $(HAL_SOURCES) \
                 $(CORE_DIR)/Src/system_stm32f4xx.c $(CORE_DIR)/Src/sysmem.c $(CORE_DIR)/Src/syscalls.c
 
 # Discover application and framework components for the FAL-only build.
-COMPONENT_DIRS := APP $(wildcard APP/*/ framework/bsp/*/ framework/lib/*/) framework/bsp
+COMPONENT_DIRS := APP $(wildcard APP/*/ framework/bsp/*/ framework/lib/*/ framework/component/*/) framework/bsp
 COMPONENT_DIRS := $(filter-out framework/lib/flashdb,$(patsubst %/,%,$(COMPONENT_DIRS)))
 COMPONENT_SOURCES := $(foreach dir,$(COMPONENT_DIRS),$(wildcard $(dir)/*.c))
 COMPONENT_HEADERS := $(foreach dir,$(COMPONENT_DIRS),$(wildcard $(dir)/*.h))
 
-C_SOURCES := $(CORE_SOURCES) $(COMPONENT_SOURCES)
+# FreeRTOS kernel: the seven top-level .c files are picked up by COMPONENT_SOURCES
+# above; the port layer and the chosen heap (heap_4) are added explicitly here.
+FREERTOS_DIR := framework/component/freertos
+FREERTOS_PORT_DIR := $(FREERTOS_DIR)/portable/GCC/ARM_CM4F
+FREERTOS_SOURCES := $(FREERTOS_PORT_DIR)/port.c \
+                    $(FREERTOS_DIR)/portable/MemMang/heap_4.c
+FREERTOS_INCLUDE_DIRS := $(FREERTOS_DIR)/include $(FREERTOS_PORT_DIR)
+
+C_SOURCES := $(CORE_SOURCES) $(COMPONENT_SOURCES) $(FREERTOS_SOURCES)
 STARTUP := startup_stm32f407xx.s
 LDSCRIPT := STM32F407XX_FLASH.ld
 
 MCU_FLAGS := -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard
 INCLUDE_DIRS := $(CORE_DIR)/Inc $(HAL_DIR)/Inc $(HAL_DIR)/Inc/Legacy \
                 Drivers/CMSIS/Device/ST/STM32F4xx/Include Drivers/CMSIS/Include \
-                $(sort $(dir $(COMPONENT_HEADERS)))
+                $(sort $(dir $(COMPONENT_HEADERS))) $(FREERTOS_INCLUDE_DIRS)
 
 CPPFLAGS += -DUSE_HAL_DRIVER -DSTM32F407xx $(addprefix -I,$(INCLUDE_DIRS))
 CFLAGS += $(OPT) -Wall -fdata-sections -ffunction-sections

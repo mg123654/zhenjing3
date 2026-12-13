@@ -59,6 +59,15 @@ void Error_Handler(void);
 /* Private defines -----------------------------------------------------------*/
 
 /* USER CODE BEGIN Private defines */
+/* XY2-100 编码输出引脚（GPIOB） */
+#define ENC_PIN_X     5U   /* PB5  X 轴数据（BSRR 位号） */
+#define ENC_PIN_Y     6U   /* PB6  Y 轴数据（BSRR 位号） */
+#define ENC_PIN_SYNC  7U   /* PB7  SYNC    （BSRR 位号） */
+
+/* 同一组引脚的逻辑号（drv_gpio 使用：GPIOA=1..16, GPIOB=17..32） */
+#define ENC_GPIO_PIN_X     22U   /* PB5 */
+#define ENC_GPIO_PIN_Y     23U   /* PB6 */
+#define ENC_GPIO_PIN_SYNC  24U   /* PB7 */
 
 /* USER CODE END Private defines */
 

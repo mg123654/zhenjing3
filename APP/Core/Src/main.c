@@ -24,7 +24,11 @@
 #include <stdio.h>
 #include <string.h>
 #include "bsp.h"
+#include "pipeline.h"
+#include "app_dma.h"
 #include <fal.h>
+#include "FreeRTOS.h"
+#include "task.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -124,6 +128,18 @@ static void fal_test(void)
     printf("[FAL-TEST] fdb(S6+S7) multi-sector erase: %s\r\n", fdb_ok ? "PASS" : "FAIL");
 }
 
+static void app_main_task(void *arg)
+{
+    (void)arg;
+    printf("[RTOS] scheduler started, free heap = %u bytes\r\n",
+           (unsigned)xPortGetFreeHeapSize());
+    uint32_t cnt = 0;
+    for (;;) {
+        printf("[RTOS] heartbeat %lu\r\n", cnt++);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -159,17 +175,26 @@ int main(void)
   uart->open(0);
   printf("\r\n===== zhenjing3 boot =====\r\n");
 
+  /* 共享队列与 XY2-100 输出。TIM1 尚未接入，DMA 只会等待触发，不产生输出。 */
+  pipeline_init();
+  if (app_dma_init() < 0) {
+    printf("[APP] dma init failed\r\n");
+  }
+
   int part_num = fal_init();
   printf("[FAL] init done, partitions = %d\r\n", part_num);
   fal_show_part_table();      /* 打印分区表（走 log_i -> printf -> uart） */
 
   /* fal_test() 会整区擦除 conf 和 fdb，仅在这两个分区的数据可丢弃时启用。 */
   /* fal_test(); */
+
+  xTaskCreate(app_main_task, "main", 256, NULL, 1, NULL);
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-  while (1)
+  vTaskStartScheduler();
+  for (;;)
   {
     /* USER CODE END WHILE */
 
