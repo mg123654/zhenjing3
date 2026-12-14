@@ -4,23 +4,19 @@
 
 #include "main.h"
 #include "bsp.h"
-#include "encode.h"
-#include "pipeline.h"
+#include "message.h"
+#include "encoder.h"
 
-#define FRAME_WORDS PIPELINE_FRAME_WORDS
+#define FRAME_WORDS ENCODE_FRAME_WORDS
 
 /* XY2-100 输出暂存区：两个 20 字分区，DMA 循环搬 40 字到 BSRR */
 static uint32_t s_dma_buf[2][FRAME_WORDS] __attribute__((aligned(4)));
 static int s_dma_handle = -1;
 
-/* 用最新帧补刚发完的分区；没有新帧就 mirror 另一个分区（上一帧） */
+/* 从帧环顺序取一帧填入空闲半区，缺帧时重复上一帧。 */
 static void refill_half(uint32_t half)
 {
-    const uint32_t *src = pipeline_frame_take();
-
-    if (src != NULL) {
-        memcpy(s_dma_buf[half], src, sizeof(s_dma_buf[half]));
-    } else {
+    if (!message_receive(encoder_to_dma, s_dma_buf[half], sizeof(s_dma_buf[half]))) {
         memcpy(s_dma_buf[half], s_dma_buf[half ^ 1U], sizeof(s_dma_buf[half]));
     }
     __DMB();   /* 确保 DMA 读到新内容时数据已落地 */

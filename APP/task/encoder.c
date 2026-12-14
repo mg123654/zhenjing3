@@ -1,16 +1,9 @@
-#include "encode.h"
+#include "encoder.h"
 #include "main.h"
+#include "FreeRTOS.h"
+#include "task.h"
 
-/* X/Y/SYNC 引脚位号在 main.h 的 USER CODE Private defines 中定义 */
-#ifndef ENC_PIN_X
-#error "ENC_PIN_X must be defined in main.h"
-#endif
-#ifndef ENC_PIN_Y
-#error "ENC_PIN_Y must be defined in main.h"
-#endif
-#ifndef ENC_PIN_SYNC
-#error "ENC_PIN_SYNC must be defined in main.h"
-#endif
+#define ENCODE_CENTER_WORD 0x8000U
 
 /*
  * 把一个轴的 16 位偏移二进制角度拼成 20 bit 帧，bit19 为最先发送的位：
@@ -36,7 +29,7 @@ static uint32_t bsrr_word(uint32_t x, uint32_t y, uint32_t sync)
          | (sync ? (1U << ENC_PIN_SYNC) : (1U << (ENC_PIN_SYNC + 16U)));
 }
 
-void encode_frame(uint16_t wx, uint16_t wy, uint32_t out[ENCODE_FRAME_WORDS])
+static void encode_frame(uint16_t wx, uint16_t wy, uint32_t out[ENCODE_FRAME_WORDS])
 {
     uint32_t xf = axis_frame_bits(wx);
     uint32_t yf = axis_frame_bits(wy);
@@ -54,4 +47,51 @@ void encode_frame(uint16_t wx, uint16_t wy, uint32_t out[ENCODE_FRAME_WORDS])
 void encode_center(uint32_t out[ENCODE_FRAME_WORDS])
 {
     encode_frame(ENCODE_CENTER_WORD, ENCODE_CENTER_WORD, out);
+}
+
+typedef enum {
+    WAIT_POSITION,
+    ENCODE_FRAME,
+    SEND_FRAME
+} encoder_state_t;
+
+static void encoder_task(void *arg)
+{
+    (void)arg;
+    encoder_state_t state = WAIT_POSITION;
+    position_msg_t position;
+    frame_msg_t frame;
+
+    for (;;) {
+        switch (state) {
+        case WAIT_POSITION:
+            if (message_receive(calibration_to_encoder, &position, sizeof(position))) {
+                state = ENCODE_FRAME;
+            } else {
+                message_wait(calibration_to_encoder, WAIT_DATA);
+            }
+            break;
+
+        case ENCODE_FRAME:
+            encode_frame(position.wx, position.wy, frame.words);
+            state = SEND_FRAME;
+            break;
+
+        case SEND_FRAME:
+            if (message_send(encoder_to_dma, &frame, sizeof(frame))) {
+                state = WAIT_POSITION;
+            } else {
+                /* 满环保留当前帧，唤醒后只重试发送。 */
+                message_wait(encoder_to_dma, WAIT_SPACE);
+            }
+            break;
+        }
+    }
+}
+
+bool encoder_start(void)
+{
+    static TaskHandle_t task;
+    if (task) return false;
+    return xTaskCreate(encoder_task, "encoder", 256, NULL, 2, &task) == pdPASS;
 }

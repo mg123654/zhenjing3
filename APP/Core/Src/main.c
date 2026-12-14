@@ -24,7 +24,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "bsp.h"
-#include "pipeline.h"
+#include "message.h"
+#include "encoder.h"
 #include "app_dma.h"
 #include <fal.h>
 #include "FreeRTOS.h"
@@ -171,12 +172,17 @@ int main(void)
 
   /* Initialize all configured peripherals */
   /* USER CODE BEGIN 2 */
-  uart->init(0, 115200);     /* USART1: printf 出口 */
-  uart->open(0);
+  if (!message_init() ||
+      uart->init(0, 115200) != UART_OK ||
+      uart->open(0) != UART_OK) {
+    Error_Handler();
+  }
   printf("\r\n===== zhenjing3 boot =====\r\n");
 
-  /* 共享队列与 XY2-100 输出。TIM1 尚未接入，DMA 只会等待触发，不产生输出。 */
-  pipeline_init();
+  /* 先创建编码任务，再允许 DMA 回调访问输出环。TIM1 尚未接入。 */
+  if (!encoder_start()) {
+    Error_Handler();
+  }
   if (app_dma_init() < 0) {
     printf("[APP] dma init failed\r\n");
   }

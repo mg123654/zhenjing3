@@ -1,124 +1,140 @@
-/**
- * @file    loopbuf.c
- * @brief   环形缓冲区实现。
- *
- * 模型：单生产者(中断写) / 单消费者(主循环读)，无锁。
- *   - head 只由生产者写、消费者只读；
- *   - tail 只由消费者写、生产者只读；
- *   - 不再维护双方都写的 size 字段，count 由 (head - tail) 推导。
- *
- * 计数器单调递增不自回绕，数据下标用 head % capacity 取：
- *   - 空：head == tail
- *   - 满：head - tail == capacity
- *   无符号减法的回绕天然正确，只要在途数据量 < 2^32（嵌入式恒成立）。
- *
- * 注意：loopbuf_reset 会同时写 head 和 tail，违反"单写者"，
- *       必须在生产者不活跃时调用（如初始化阶段、或先关对应中断）。
- */
-
-#include "loopbuf.h"
+#include "loopbuf_static.h"
 #include <stdlib.h>
 #include <string.h>
 
-struct loopbuf {
-    uint8_t           *buf;       /* 数据区 */
-    uint32_t           capacity;  /* 总容量（可存 capacity 字节） */
-    volatile uint32_t  head;      /* 写入计数：生产者只写，消费者只读 */
-    volatile uint32_t  tail;      /* 读出计数：消费者只写，生产者只读 */
-};
+_Static_assert(__atomic_always_lock_free(sizeof(uint32_t), 0),
+               "loopbuf requires lock-free 32-bit loads and stores");
+
+bool loopbuf_init_static(loopbuf_t *lb, void *storage, uint32_t capacity)
+{
+    if (!lb || !storage || !capacity || capacity > UINT32_MAX / 2U) {
+        return false;
+    }
+    lb->buf = storage;
+    lb->capacity = capacity;
+    loopbuf_reset(lb);
+    return true;
+}
 
 loopbuf_t *loopbuf_init(uint32_t size)
 {
-    if (size == 0) {
+    if (!size || size > UINT32_MAX / 2U) {
         return NULL;
     }
-
-    loopbuf_t *lb = (loopbuf_t *)malloc(sizeof(loopbuf_t));
-    if (lb == NULL) {
-        return NULL;
+    loopbuf_t *lb = malloc(sizeof(*lb) + size);
+    if (lb) {
+        loopbuf_init_static(lb, lb + 1, size);
     }
-
-    lb->buf = (uint8_t *)malloc(size);
-    if (lb->buf == NULL) {
-        free(lb);
-        return NULL;
-    }
-
-    lb->capacity = size;
-    lb->head = 0;
-    lb->tail = 0;
     return lb;
 }
 
 void loopbuf_free(loopbuf_t *lb)
 {
-    if (lb == NULL) {
-        return;
-    }
-    free(lb->buf);
     free(lb);
-}
-
-uint32_t loopbuf_write(loopbuf_t *lb, const void *buf, uint32_t len)
-{
-    if (lb == NULL || buf == NULL || len == 0) {
-        return 0;
-    }
-
-    /* 生产者上下文：只写 head，读 tail（对方维护，本侧只读一次快照） */
-    uint32_t head = lb->head;
-    uint32_t tail = lb->tail;
-    uint32_t free_space = lb->capacity - (head - tail);
-    uint32_t n = (len < free_space) ? len : free_space;
-
-    const uint8_t *src = (const uint8_t *)buf;
-    for (uint32_t i = 0; i < n; i++) {
-        lb->buf[head % lb->capacity] = src[i];
-        head++;
-    }
-
-    lb->head = head;   /* 全部写入完成后一次性发布，避免消费者读到半成品 */
-    return n;
-}
-
-uint32_t loopbuf_read(loopbuf_t *lb, void *buf, uint32_t len)
-{
-    if (lb == NULL || buf == NULL || len == 0) {
-        return 0;
-    }
-
-    /* 消费者上下文：只写 tail，读 head（对方维护，本侧只读一次快照） */
-    uint32_t head = lb->head;
-    uint32_t tail = lb->tail;
-    uint32_t count = head - tail;
-    uint32_t n = (len < count) ? len : count;
-
-    uint8_t *dst = (uint8_t *)buf;
-    for (uint32_t i = 0; i < n; i++) {
-        dst[i] = lb->buf[tail % lb->capacity];
-        tail++;
-    }
-
-    lb->tail = tail;   /* 全部读出完成后一次性发布，释放空间给生产者 */
-    return n;
 }
 
 void loopbuf_reset(loopbuf_t *lb)
 {
-    if (lb == NULL) {
-        return;
+    if (lb) {
+        __atomic_store_n(&lb->head, 0U, __ATOMIC_RELAXED);
+        __atomic_store_n(&lb->tail, 0U, __ATOMIC_RELAXED);
     }
-    /* 同时写 head/tail，违反单写者——须在生产者不活跃时调用 */
-    lb->head = 0;
-    lb->tail = 0;
+}
+
+void loopbuf_discard(loopbuf_t *lb)
+{
+    if (lb) {
+        uint32_t head = __atomic_load_n(&lb->head, __ATOMIC_ACQUIRE);
+        __atomic_store_n(&lb->tail, head, __ATOMIC_RELEASE);
+    }
+}
+
+static uint32_t distance(uint32_t head, uint32_t tail, uint32_t capacity)
+{
+    return head >= tail ? head - tail : 2U * capacity - tail + head;
+}
+
+static uint32_t advance(uint32_t cursor, uint32_t bytes, uint32_t capacity)
+{
+    uint32_t remaining = 2U * capacity - cursor;
+    return bytes >= remaining ? bytes - remaining : cursor + bytes;
 }
 
 uint32_t loopbuf_count(const loopbuf_t *lb)
 {
-    if (lb == NULL) {
+    if (!lb) {
         return 0;
     }
-    uint32_t head = lb->head;
-    uint32_t tail = lb->tail;
-    return head - tail;
+    uint32_t tail = __atomic_load_n(&lb->tail, __ATOMIC_ACQUIRE);
+    uint32_t head = __atomic_load_n(&lb->head, __ATOMIC_ACQUIRE);
+    return distance(head, tail, lb->capacity);
+}
+
+static uint32_t write_bytes(loopbuf_t *lb, const uint8_t *src, uint32_t len, bool exact)
+{
+    if (!lb || !src || !len) {
+        return 0;
+    }
+    uint32_t head = __atomic_load_n(&lb->head, __ATOMIC_RELAXED);
+    uint32_t tail = __atomic_load_n(&lb->tail, __ATOMIC_ACQUIRE);
+    uint32_t space = lb->capacity - distance(head, tail, lb->capacity);
+    if (space == 0 || (exact && len > space)) {
+        return 0;
+    }
+    uint32_t n = len < space ? len : space;
+    uint32_t offset = head < lb->capacity ? head : head - lb->capacity;
+    uint32_t first = lb->capacity - offset;
+    if (n <= first) {
+        memcpy(lb->buf + offset, src, n);
+    } else {
+        memcpy(lb->buf + offset, src, first);
+        memcpy(lb->buf, src + first, n - first);
+    }
+    /* 复制完成后才发布，消费者不会读到半条消息。 */
+    __atomic_store_n(&lb->head, advance(head, n, lb->capacity), __ATOMIC_RELEASE);
+    return n;
+}
+
+static uint32_t read_bytes(loopbuf_t *lb, uint8_t *dst, uint32_t len, bool exact)
+{
+    if (!lb || !dst || !len) {
+        return 0;
+    }
+    uint32_t tail = __atomic_load_n(&lb->tail, __ATOMIC_RELAXED);
+    uint32_t head = __atomic_load_n(&lb->head, __ATOMIC_ACQUIRE);
+    uint32_t count = distance(head, tail, lb->capacity);
+    if (count == 0 || (exact && len > count)) {
+        return 0;
+    }
+    uint32_t n = len < count ? len : count;
+    uint32_t offset = tail < lb->capacity ? tail : tail - lb->capacity;
+    uint32_t first = lb->capacity - offset;
+    if (n <= first) {
+        memcpy(dst, lb->buf + offset, n);
+    } else {
+        memcpy(dst, lb->buf + offset, first);
+        memcpy(dst + first, lb->buf, n - first);
+    }
+    __atomic_store_n(&lb->tail, advance(tail, n, lb->capacity), __ATOMIC_RELEASE);
+    return n;
+}
+
+uint32_t loopbuf_write(loopbuf_t *lb, const void *buf, uint32_t len)
+{
+    return write_bytes(lb, buf, len, false);
+}
+
+uint32_t loopbuf_read(loopbuf_t *lb, void *buf, uint32_t len)
+{
+    return read_bytes(lb, buf, len, false);
+}
+
+bool loopbuf_push(loopbuf_t *lb, const void *item, uint32_t bytes)
+{
+    return write_bytes(lb, item, bytes, true) != 0;
+}
+
+bool loopbuf_pop(loopbuf_t *lb, void *item, uint32_t bytes)
+{
+    return read_bytes(lb, item, bytes, true) != 0;
 }

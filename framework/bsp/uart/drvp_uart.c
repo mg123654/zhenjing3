@@ -120,7 +120,6 @@ static int stm32_init(int index, uint32_t baudrate)
     HAL_NVIC_SetPriority(hw->irqn, 5, 0);
     HAL_NVIC_EnableIRQ(hw->irqn);
 
-    g_rx_cb[index] = uart_rx_none;   /* 兜底，避免未装回调时崩溃 */
     return UART_OK;
 }
 

@@ -10,6 +10,15 @@
 
 static loopbuf_t *lb_uart_rx[DRVP_UART_MAX];   /* 每个串口一个环形缓冲 */
 
+static int drv_bind_rx(int index, loopbuf_t *buffer)
+{
+    if (index < 0 || index >= DRVP_UART_MAX || !buffer || lb_uart_rx[index]) {
+        return UART_ERR_INVALID;
+    }
+    lb_uart_rx[index] = buffer;
+    return UART_OK;
+}
+
 /* drvp 接收中断回调：把单字节扔进对应串口的环形缓冲。运行在中断上下文。 */
 static void recv_callback(int index, uint8_t dat)
 {
@@ -71,9 +80,7 @@ static int drv_clr_rxbuf(int index)
     if (index < 0 || index >= DRVP_UART_MAX) {
         return UART_ERR_INVALID;
     }
-    if (lb_uart_rx[index] != NULL) {
-        loopbuf_reset(lb_uart_rx[index]);
-    }
+    loopbuf_discard(lb_uart_rx[index]);
     return UART_OK;
 }
 
@@ -90,6 +97,7 @@ static drv_uart_t do_drv_uart = {
     drv_write,
     drv_read,
     drv_clr_rxbuf,
-    drv_irq_enable
+    drv_irq_enable,
+    drv_bind_rx
 };
 drv_uart_t *uart = &do_drv_uart;

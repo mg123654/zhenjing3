@@ -2,6 +2,7 @@
 #define DRV_UART_H
 
 #include "drvp_uart.h"
+#include "loopbuf.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -25,6 +26,8 @@ typedef struct {
     int (*read)(int index, void *buf, uint32_t len);  /* 返回实际读到的字节数 */
     int (*clr_rxbuf)(int index);                       /* 清空接收环形缓冲 */
     int (*irq_enable)(int index, drvp_uart_enable_t enable);
+    /* 初始化前可绑定调用方持有的接收环。 */
+    int (*bind_rx)(int index, loopbuf_t *buffer);
 } drv_uart_t;
 
 /* 对外实例：uart->read(0, buf, 100); */
