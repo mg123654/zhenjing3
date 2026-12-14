@@ -1,4 +1,5 @@
 #include "encoder.h"
+#include "app_dma.h"
 #include "main.h"
 #include "framework.h"
 
@@ -30,8 +31,9 @@ static uint32_t bsrr_word(uint32_t x, uint32_t y, uint32_t sync)
 
 static void encode_frame(uint16_t wx, uint16_t wy, uint32_t out[ENCODE_FRAME_WORDS])
 {
-    uint32_t xf = axis_frame_bits(wx);
-    uint32_t yf = axis_frame_bits(wy);
+    /* 当前振镜安装方向：视平面 X 对应板端 Y_DATA，视平面 Y 对应 X_DATA。 */
+    uint32_t xf = axis_frame_bits(wy);
+    uint32_t yf = axis_frame_bits(wx);
 
     for (uint32_t i = 0U; i < ENCODE_FRAME_WORDS; i++) {
         uint32_t shift = (ENCODE_FRAME_WORDS - 1U) - i; /* MSB 先发 */
@@ -60,6 +62,12 @@ static void encoder_task(void *arg)
     encoder_state_t state = WAIT_POSITION;
     position_msg_t position;
     frame_msg_t frame;
+
+    /* 调度器启动后再开启 12.5 kHz 的半区中断。失败时仍保留串口诊断。 */
+    if (app_dma_init() != 0) {
+        vTaskDelete(NULL);
+        return;
+    }
 
     for (;;) {
         switch (state) {

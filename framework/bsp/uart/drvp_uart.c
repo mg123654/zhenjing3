@@ -117,7 +117,8 @@ static int stm32_init(int index, uint32_t baudrate)
 
     /* 打开接收数据寄存器非空中断 + NVIC */
     __HAL_UART_ENABLE_IT(h, UART_IT_RXNE);
-    HAL_NVIC_SetPriority(hw->irqn, 5, 0);
+    /* USART1 可被优先级 5 的输出 DMA 抢占。 */
+    HAL_NVIC_SetPriority(hw->irqn, hw->irqn == USART1_IRQn ? 6 : 5, 0);
     HAL_NVIC_EnableIRQ(hw->irqn);
 
     return UART_OK;

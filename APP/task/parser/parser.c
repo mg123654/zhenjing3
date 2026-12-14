@@ -1,4 +1,5 @@
 #include "parser.h"
+#include "app_dma.h"
 #include "command.h"
 #include "framework.h"
 #include <string.h>
@@ -42,14 +43,22 @@ static uint16_t read_le16(const uint8_t *p)
     return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
 }
 
+point_t parser_decode_point(const uint8_t payload[6], bool signed_xy)
+{
+    uint16_t x = read_le16(payload), y = read_le16(payload + 2);
+    return (point_t){signed_xy ? (int16_t)x : x, signed_xy ? (int16_t)y : y,
+                     read_le16(payload + 4)};
+}
+
 /* 点直接入校正环。命令环只传该点的入环结果，保证应答顺序。 */
 static void forward_frame(cmd_msg_t *msg)
 {
-    if (msg->cmd == CMD_POINT) {
+    if (msg->cmd == CMD_POINT || msg->cmd == CMD_POINT_SIGNED) {
         uint8_t error = CMD_BAD_LENGTH;
-        if (msg->len == 6) {
-            point_t point = { read_le16(msg->payload), read_le16(msg->payload + 2),
-                              read_le16(msg->payload + 4) };
+        if (msg->len == 6 && !app_dma_running()) {
+            error = CMD_OUTPUT_OFF;
+        } else if (msg->len == 6) {
+            point_t point = parser_decode_point(msg->payload, msg->cmd == CMD_POINT_SIGNED);
             error = message_send(parser_to_calibration, &point, sizeof(point))
                     ? 0 : CMD_BUFFER_FULL;
         }

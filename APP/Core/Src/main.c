@@ -26,9 +26,9 @@
 #include "framework.h"
 #include "message.h"
 #include "encoder.h"
+#include "calibration.h"
 #include "parser.h"
 #include "command.h"
-#include "app_dma.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -49,6 +49,8 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
+/* 未提供实测标定数据时，按原点为场中心的理想 TAN 模型运行。 */
+static const calibration_config_t calibration = {0};
 
 /* USER CODE END PV */
 
@@ -162,11 +164,10 @@ int main(void)
     Error_Handler();
   }
   fal_init();
-  if (!encoder_start() || !command_start() || !parser_start()) {
+  if (!encoder_start() || !calibration_start(&calibration) ||
+      !command_start(&calibration) || !parser_start()) {
     Error_Handler();
   }
-  /* 保持原有启动行为，DMA 初始化失败时仍允许串口联调。 */
-  (void)app_dma_init();
 
   /* USER CODE END 2 */
 
@@ -199,15 +200,15 @@ void SystemClock_Config(void)
   /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
   */
-  /* 8 MHz crystal -> 192 MHz VCO -> 32 MHz SYSCLK, 48 MHz PLLQ. */
+  /* 8 MHz crystal -> 336 MHz VCO -> 168 MHz SYSCLK, 48 MHz PLLQ. */
   RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
   RCC_OscInitStruct.HSEState = RCC_HSE_ON;
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
   RCC_OscInitStruct.PLL.PLLM = 8U;
-  RCC_OscInitStruct.PLL.PLLN = 192U;
-  RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV6;
-  RCC_OscInitStruct.PLL.PLLQ = 4U;
+  RCC_OscInitStruct.PLL.PLLN = 336U;
+  RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV2;
+  RCC_OscInitStruct.PLL.PLLQ = 7U;
   if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
   {
     Error_Handler();
@@ -217,13 +218,13 @@ void SystemClock_Config(void)
   */
   RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK
                               |RCC_CLOCKTYPE_PCLK1|RCC_CLOCKTYPE_PCLK2;
-  /* Preserve the existing 16 MHz core and peripheral clocks. */
+  /* PCLK1 = 42 MHz, PCLK2 = 84 MHz, TIM1 = 2 * PCLK2. */
   RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
-  RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV2;
-  RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV1;
-  RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
+  RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
+  RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV4;
+  RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV2;
 
-  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_0) != HAL_OK)
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_5) != HAL_OK)
   {
     Error_Handler();
   }

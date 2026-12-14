@@ -64,6 +64,10 @@ LDLIBS += -lc -lm -lnosys
 
 # Keep source-relative paths so files with the same name get separate objects.
 OBJ_DIR := $(BUILD_DIR)/obj
+# Keep the output ISR and its data path optimized in the default debug build.
+ifeq ($(OPT),-Og)
+$(addprefix $(OBJ_DIR)/,APP/Core/Src/app_dma.o APP/message/message.o framework/lib/loopbuf/loopbuf.o framework/bsp/dma/drvp_dma.o framework/bsp/dma/drv_dma.o): CFLAGS += -O2
+endif
 OBJECTS := $(addprefix $(OBJ_DIR)/,$(C_SOURCES:.c=.o) $(STARTUP:.s=.o))
 ELF := $(BUILD_DIR)/$(TARGET).elf
 HEX := $(BUILD_DIR)/$(TARGET).hex

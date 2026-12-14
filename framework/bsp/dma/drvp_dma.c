@@ -189,7 +189,11 @@ static int stm32_init(int stream, const drvp_dma_config_t *cfg)
     s_rt[stream].cb  = cb_none;
     s_rt[stream].ctx = NULL;
 
-    /* NVIC：使能该流中断。优先级 5，与 uart 一致。 */
+    /* 优先级 5，允许回调调用 FreeRTOS FromISR 接口。 */
+    if (stream == 13) {
+        CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+        DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    }
     IRQn_Type irqn;
     switch (stream) {
         case 0:  irqn = DMA1_Stream0_IRQn; break;
@@ -288,10 +292,10 @@ static int stm32_set_callback(int stream, drvp_dma_cb_t cb, void *ctx)
 }
 
 /* -------------------------------------------------------------------------
- * 中断分发：按优先级 错误 > 完成 > 半完成，单次进入调一次回调。
+ * 中断分发：错误优先，否则分别处理 HT 和 TC。流号由中断入口常量传入。
  * 仅当前支持的流（s_map 里用到的）才定义具体 IRQHandler。
  * ----------------------------------------------------------------------- */
-static void dma_stream_irq(int stream)
+static inline __attribute__((always_inline)) void dma_stream_irq(int stream)
 {
     if (stream < 0 || stream >= 16) {
         return;
@@ -302,7 +306,10 @@ static void dma_stream_irq(int stream)
     uint32_t f_tc  = (1UL << (base + 5));
     uint32_t f_ht  = (1UL << (base + 4));
 
-    clear_all_flags(stream);
+    /* 只清除本次读到的标志，避免抹掉读寄存器后到达的另一类事件。 */
+    flags &= f_err | f_tc | f_ht;
+    if (local_of(stream) & 4) ctrl_of(stream)->HIFCR = flags;
+    else ctrl_of(stream)->LIFCR = flags;
 
     /* 错误独占：流可能已不可用，不再回填 */
     if (flags & f_err) {
@@ -326,7 +333,15 @@ static void dma_stream_irq(int stream)
 void DMA1_Stream2_IRQHandler(void) { dma_stream_irq(2); }
 void DMA1_Stream5_IRQHandler(void) { dma_stream_irq(5); }
 void DMA2_Stream0_IRQHandler(void) { dma_stream_irq(8); }
-void DMA2_Stream5_IRQHandler(void) { dma_stream_irq(13); }
+/* 仅记录峰值，不在中断中打印。无符号减法允许周期计数器回绕。 */
+static volatile uint32_t dma2_s5_peak_cycles;
+void DMA2_Stream5_IRQHandler(void)
+{
+    uint32_t start = DWT->CYCCNT;
+    dma_stream_irq(13);
+    uint32_t elapsed = DWT->CYCCNT - start;
+    if (elapsed > dma2_s5_peak_cycles) dma2_s5_peak_cycles = elapsed;
+}
 
 /* ------------------------------------------------------------------------- */
 const drvp_dma_t drvp_dma = {

@@ -41,11 +41,10 @@ def run(port, points):
         check(port, f"batch {batch}", packets, packets)
     print("PASS 1024 ordered echoes in 32 bursts")
     if points:
-        # Current firmware only queues points. Run on an isolated test bench.
+        # Zero height is acknowledged on enqueue, then discarded by calibration.
         for i in range(points):
-            expected = frame(0xf0, b"" if i < 1024 else b"\x03")
-            check(port, f"point {i}", frame(0xf0, struct.pack("<HHH", 1+i, 2, 3)), expected)
-        print(f"PASS {points} point requests (assumes empty queue at start)")
+            check(port, f"point {i}", frame(0xf0, struct.pack("<HHH", 1+i, 2, 0)), frame(0xf0))
+        print(f"PASS {points} zero-height point requests")
     check(port, "last echo", packet, packet)
     port.timeout = 0.1
     if port.read(1):

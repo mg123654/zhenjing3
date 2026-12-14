@@ -82,8 +82,6 @@ static int drv_init(const drv_dma_config_t *cfg)
     st->cb_error = cfg->cb_error;
     st->cb_ctx   = cfg->cb_ctx;
 
-    drvp_dma.set_callback(stream, drv_dma_event_cb, NULL);
-
     drvp_dma_config_t pc;
     pc.dir       = cfg->dir;
     pc.trigger   = cfg->trigger;
@@ -98,6 +96,11 @@ static int drv_init(const drv_dma_config_t *cfg)
     pc.half_irq  = (cfg->cb_half != NULL) ? 1 : 0;
 
     int rc = drvp_dma.init(stream, &pc);
+    /* 平台初始化将回调复位为 cb_none，必须在初始化后、开流前绑定。 */
+    if (rc == DMA_OK) {
+        rc = drvp_dma.set_callback(stream, drv_dma_event_cb, NULL);
+        if (rc != DMA_OK) drvp_dma.deinit(stream);
+    }
     if (rc != DMA_OK) {
         st->claimed = 0;
         return rc;

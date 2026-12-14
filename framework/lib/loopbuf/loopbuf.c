@@ -95,6 +95,21 @@ static uint32_t write_bytes(loopbuf_t *lb, const uint8_t *src, uint32_t len, boo
     return n;
 }
 
+/* newlib-nano 的变长 memcpy 逐字节搬运。对齐的大块用固定长度复制，
+ * 让编译器生成字访问，保留 memcpy 的别名语义。 */
+static void copy_out(uint8_t *dst, const uint8_t *src, uint32_t len)
+{
+    if (len >= 16U && !(((uintptr_t)dst | (uintptr_t)src) & 3U)) {
+        do {
+            memcpy(dst, src, 16U);
+            dst += 16U;
+            src += 16U;
+            len -= 16U;
+        } while (len >= 16U);
+    }
+    if (len) memcpy(dst, src, len);
+}
+
 static uint32_t read_bytes(loopbuf_t *lb, uint8_t *dst, uint32_t len, bool exact)
 {
     if (!lb || !dst || !len) {
@@ -110,10 +125,10 @@ static uint32_t read_bytes(loopbuf_t *lb, uint8_t *dst, uint32_t len, bool exact
     uint32_t offset = tail < lb->capacity ? tail : tail - lb->capacity;
     uint32_t first = lb->capacity - offset;
     if (n <= first) {
-        memcpy(dst, lb->buf + offset, n);
+        copy_out(dst, lb->buf + offset, n);
     } else {
-        memcpy(dst, lb->buf + offset, first);
-        memcpy(dst + first, lb->buf, n - first);
+        copy_out(dst, lb->buf + offset, first);
+        copy_out(dst + first, lb->buf, n - first);
     }
     __atomic_store_n(&lb->tail, advance(tail, n, lb->capacity), __ATOMIC_RELEASE);
     return n;

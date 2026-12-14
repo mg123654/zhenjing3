@@ -16,7 +16,7 @@ typedef struct {
 } tx_msg_t;
 
 typedef struct {
-    uint16_t x, y;  /* 0.02 mm/LSB */
+    int32_t x, y;   /* 0.02 mm/LSB，兼容 F0 无符号和 F1 有符号坐标 */
     uint16_t h;     /* 0.1 mm/LSB */
 } point_t;
 
@@ -43,6 +43,8 @@ typedef enum {
 bool message_init(void);
 bool message_send(message_handle_t handle, const void *item, uint32_t size);
 bool message_receive(message_handle_t handle, void *item, uint32_t size);
+/* 批量取完整消息，返回实际条数。每批最多唤醒一次写者。 */
+uint32_t message_receive_batch(message_handle_t handle, void *items, uint32_t size, uint32_t limit);
 
 /* 仅 RX 消费者调用。发生断流时清掉残留数据并返回 true。 */
 bool message_rx_lost(void);

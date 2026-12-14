@@ -46,6 +46,10 @@ bool message_init(void)
             return false;
         }
     }
+    /* TIM7 仅借用 NVIC 向量作软件中断，不启动定时器。 */
+    HAL_NVIC_SetPriority(TIM7_IRQn, configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY, 0);
+    NVIC_ClearPendingIRQ(TIM7_IRQn);
+    HAL_NVIC_EnableIRQ(TIM7_IRQn);
     return true;
 }
 
@@ -61,6 +65,23 @@ static void notify(TaskHandle_t *waiter)
     } else {
         xTaskNotifyGive(task);
     }
+}
+
+/* DMA2 Stream5 可抢占 FreeRTOS 临界区，不能在该中断内调用内核。 */
+static void notify_writer(message_handle_t handle)
+{
+    TaskHandle_t *writer = &channels[handle].writer;
+    if (handle != encoder_to_dma) {
+        notify(writer);
+    } else if (__atomic_load_n(writer, __ATOMIC_SEQ_CST)) {
+        NVIC_SetPendingIRQ(TIM7_IRQn);
+    }
+}
+
+void TIM7_IRQHandler(void)
+{
+    /* 延迟期间等待者可能已经解除登记，使用当前值。 */
+    notify(&channels[encoder_to_dma].writer);
 }
 
 static void uart_rx_event(bool received)
@@ -113,8 +134,20 @@ bool message_receive(message_handle_t handle, void *item, uint32_t size)
     if ((unsigned)handle >= MESSAGE_COUNT) return false;
     channel_t *ch = &channels[handle];
     if (size != ch->item_size || !loopbuf_pop(&ch->ring, item, size)) return false;
-    notify(&ch->writer);
+    notify_writer(handle);
     return true;
+}
+
+uint32_t message_receive_batch(message_handle_t handle, void *items, uint32_t size, uint32_t limit)
+{
+    if ((unsigned)handle >= MESSAGE_COUNT || !items || !limit) return 0;
+    channel_t *ch = &channels[handle];
+    if (!size || size != ch->item_size || limit > UINT32_MAX / size) return 0;
+    /* SPSC 写端只发布完整元素，因此可读长度和读取上限都是 size 的倍数。 */
+    uint32_t bytes = loopbuf_read(&ch->ring, items, size * limit);
+    if (!bytes) return 0;
+    notify_writer(handle);
+    return bytes / size;
 }
 
 void message_wait(message_handle_t handle, message_event_t event)
