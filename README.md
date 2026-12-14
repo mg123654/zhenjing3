@@ -41,6 +41,12 @@ flowchart LR
 | `framework/bsp` | 提供板级外设接口，管理引脚、时钟、中断及 DMA 等硬件资源 | GPIO、UART、RTC、WDT 和片内 Flash |
 | `Drivers` | 提供芯片厂商的 HAL 和 CMSIS | STM32F4 外设访问和 Cortex-M4 定义 |
 
+### 系统时钟
+
+[SystemClock_Config()](APP/Core/Src/main.c) 使用 8 MHz 外部无源晶振（HSE，非旁路）。PLL 参数为 M=8、N=192、P=6、Q=4。VCO 为 192 MHz，SYSCLK 为 32 MHz，PLLQ 输出为 48 MHz。AHB 二分频后内核时钟 HCLK 为 16 MHz，APB1、APB2 均不分频，PCLK1 和 PCLK2 均为 16 MHz。
+
+复位时先使用 HSI，初始化后切换到 HSE 驱动的 PLL。若晶振起振、PLL 锁定或时钟切换失败，程序进入 `Error_Handler()`。更换晶振时需同步检查 HAL 和 CMSIS 的 `HSE_VALUE` 以及 PLL 参数。
+
 ### 启动顺序
 
 [main.c](APP/Core/Src/main.c) 完成 HAL 和时钟配置后，按以下顺序启动应用。
