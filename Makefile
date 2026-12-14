@@ -27,7 +27,10 @@ CORE_SOURCES := $(CORE_DIR)/Src/main.c $(CORE_DIR)/Src/app_dma.c \
                 $(CORE_DIR)/Src/system_stm32f4xx.c $(CORE_DIR)/Src/sysmem.c $(CORE_DIR)/Src/syscalls.c
 
 # Discover application and framework components for the FAL-only build.
-COMPONENT_DIRS := APP $(wildcard APP/*/ framework/bsp/*/ framework/lib/*/ framework/component/*/) framework/bsp
+# APP is scanned one level deeper (e.g. APP/task/encoder/) but APP/Core is
+# excluded because it is handled through CORE_SOURCES above.
+APP_SUBDIRS := $(filter-out APP/Core/%,$(wildcard APP/*/ APP/*/*/))
+COMPONENT_DIRS := APP $(APP_SUBDIRS) $(wildcard framework/bsp/*/ framework/lib/*/ framework/component/*/) framework/bsp
 COMPONENT_DIRS := $(filter-out framework/lib/flashdb,$(patsubst %/,%,$(COMPONENT_DIRS)))
 COMPONENT_SOURCES := $(foreach dir,$(COMPONENT_DIRS),$(wildcard $(dir)/*.c))
 COMPONENT_HEADERS := $(foreach dir,$(COMPONENT_DIRS),$(wildcard $(dir)/*.h))
@@ -45,7 +48,7 @@ STARTUP := startup_stm32f407xx.s
 LDSCRIPT := STM32F407XX_FLASH.ld
 
 MCU_FLAGS := -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard
-INCLUDE_DIRS := $(CORE_DIR)/Inc $(HAL_DIR)/Inc $(HAL_DIR)/Inc/Legacy \
+INCLUDE_DIRS := $(CORE_DIR)/Inc framework $(HAL_DIR)/Inc $(HAL_DIR)/Inc/Legacy \
                 Drivers/CMSIS/Device/ST/STM32F4xx/Include Drivers/CMSIS/Include \
                 $(sort $(dir $(COMPONENT_HEADERS))) $(FREERTOS_INCLUDE_DIRS)
 

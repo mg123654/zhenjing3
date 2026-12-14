@@ -1,7 +1,6 @@
 #include "encoder.h"
 #include "main.h"
-#include "FreeRTOS.h"
-#include "task.h"
+#include "framework.h"
 
 #define ENCODE_CENTER_WORD 0x8000U
 

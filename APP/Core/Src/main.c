@@ -23,13 +23,12 @@
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
 #include <string.h>
-#include "bsp.h"
+#include "framework.h"
 #include "message.h"
 #include "encoder.h"
+#include "parser.h"
+#include "command.h"
 #include "app_dma.h"
-#include <fal.h>
-#include "FreeRTOS.h"
-#include "task.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -62,12 +61,9 @@ void SystemClock_Config(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-/* printf 重定向：syscalls.c 的 _write 会调 __io_putchar（weak）。
- * 这里给出强定义，把字符送到 USART1（drv_uart index 0），否则 printf
- * 会跳到未定义的 weak 符号(=地址0)触发 HardFault。 */
+/* USART1 专用于二进制协议。保留 _write 所需的强符号。 */
 int __io_putchar(int ch)
 {
-    uart->write(0, (uint8_t)ch);
     return ch;
 }
 
@@ -129,18 +125,6 @@ static void fal_test(void)
     printf("[FAL-TEST] fdb(S6+S7) multi-sector erase: %s\r\n", fdb_ok ? "PASS" : "FAIL");
 }
 
-static void app_main_task(void *arg)
-{
-    (void)arg;
-    printf("[RTOS] scheduler started, free heap = %u bytes\r\n",
-           (unsigned)xPortGetFreeHeapSize());
-    uint32_t cnt = 0;
-    for (;;) {
-        printf("[RTOS] heartbeat %lu\r\n", cnt++);
-        vTaskDelay(pdMS_TO_TICKS(1000));
-    }
-}
-
 /* USER CODE END 0 */
 
 /**
@@ -177,24 +161,13 @@ int main(void)
       uart->open(0) != UART_OK) {
     Error_Handler();
   }
-  printf("\r\n===== zhenjing3 boot =====\r\n");
-
-  /* 先创建编码任务，再允许 DMA 回调访问输出环。TIM1 尚未接入。 */
-  if (!encoder_start()) {
+  fal_init();
+  if (!encoder_start() || !command_start() || !parser_start()) {
     Error_Handler();
   }
-  if (app_dma_init() < 0) {
-    printf("[APP] dma init failed\r\n");
-  }
+  /* 保持原有启动行为，DMA 初始化失败时仍允许串口联调。 */
+  (void)app_dma_init();
 
-  int part_num = fal_init();
-  printf("[FAL] init done, partitions = %d\r\n", part_num);
-  fal_show_part_table();      /* 打印分区表（走 log_i -> printf -> uart） */
-
-  /* fal_test() 会整区擦除 conf 和 fdb，仅在这两个分区的数据可丢弃时启用。 */
-  /* fal_test(); */
-
-  xTaskCreate(app_main_task, "main", 256, NULL, 1, NULL);
   /* USER CODE END 2 */
 
   /* Infinite loop */

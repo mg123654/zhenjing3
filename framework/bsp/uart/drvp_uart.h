@@ -2,6 +2,7 @@
 #define DRVP_UART_H
 
 #include <stdint.h>
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -38,7 +39,9 @@ enum {
 };
 
 /* 接收回调：每收到 1 字节调用一次。注意：运行在中断上下文，禁止阻塞。 */
-typedef void (*drvp_uart_rx_cb_t)(int index, uint8_t dat);
+/* dat < 0 表示接收错误，TX 回调返回 false 时关闭 TXE 中断。 */
+typedef void (*drvp_uart_rx_cb_t)(int index, int dat);
+typedef bool (*drvp_uart_tx_cb_t)(uint8_t *byte);
 
 typedef struct {
     int (*init)(int index, uint32_t baudrate);
@@ -47,6 +50,7 @@ typedef struct {
     int (*write)(int index, uint8_t dat);              /* 阻塞发送单字节 */
     int (*set_rx_callback)(int index, drvp_uart_rx_cb_t cb);
     int (*irq_enable)(int index, drvp_uart_enable_t enable);
+    void (*start_tx)(int index, drvp_uart_tx_cb_t next);
 } drvp_uart_t;
 
 /* 平台实例：drv 层 / 上层通过此对象调用 */

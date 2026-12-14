@@ -11,6 +11,11 @@ typedef struct {
 } cmd_msg_t;
 
 typedef struct {
+    uint8_t len;
+    uint8_t data[69]; /* HEAD + CMD + LEN + 64 字节载荷 + 可选 CRC + TAIL */
+} tx_msg_t;
+
+typedef struct {
     uint16_t x, y;  /* 0.02 mm/LSB */
     uint16_t h;     /* 0.1 mm/LSB */
 } point_t;
@@ -31,6 +36,7 @@ typedef enum {
     parser_to_calibration, /* point_t */
     calibration_to_encoder,/* position_msg_t */
     encoder_to_dma,        /* frame_msg_t */
+    command_to_uart,       /* tx_msg_t，UART TXE 中断消费 */
     MESSAGE_COUNT
 } message_handle_t;
 
@@ -38,7 +44,10 @@ bool message_init(void);
 bool message_send(message_handle_t handle, const void *item, uint32_t size);
 bool message_receive(message_handle_t handle, void *item, uint32_t size);
 
-/* 仅任务调用，使用任务通知。UART 驱动直接写环，接收方用非阻塞读取。 */
+/* 仅 RX 消费者调用。发生断流时清掉残留数据并返回 true。 */
+bool message_rx_lost(void);
+
+/* 仅任务调用，使用任务通知。 */
 typedef enum { WAIT_DATA, WAIT_SPACE } message_event_t;
 void message_wait(message_handle_t handle, message_event_t event);
 

@@ -49,7 +49,7 @@ static const uart_hw_t *get_uart(int index)
 }
 
 /* 接收回调表（默认空回调，保证调用安全） */
-static void uart_rx_none(int index, uint8_t dat)
+static void uart_rx_none(int index, int dat)
 {
     (void)index;
     (void)dat;
@@ -176,20 +176,33 @@ static int stm32_irq_enable(int index, drvp_uart_enable_t enable)
  * 中断分发：所有串口 ISR 共用，按 index 取数据并上抛回调。
  * RXNE 置位时读 DR（自动清 RXNE）；若有 ORE 溢出，按“读 SR 再读 DR”清除。
  * ----------------------------------------------------------------------- */
+static drvp_uart_tx_cb_t tx_next[DRVP_UART_MAX];
+
+static void stm32_start_tx(int index, drvp_uart_tx_cb_t next)
+{
+    const uart_hw_t *hw = get_uart(index);
+    if (!hw || !next) return;
+    tx_next[index] = next;
+    __HAL_UART_ENABLE_IT(hw->huart, UART_IT_TXE);
+}
+
 static void uart_irq_dispatch(int index)
 {
     const uart_hw_t *hw = get_uart(index);
-    if (hw == NULL) return;
+    if (!hw) return;
     UART_HandleTypeDef *h = hw->huart;
-
-    if (__HAL_UART_GET_FLAG(h, UART_FLAG_ORE) != RESET ||
-        __HAL_UART_GET_FLAG(h, UART_FLAG_RXNE) != RESET) {
-        (void)h->Instance->SR;                      /* 先读 SR */
-        if (__HAL_UART_GET_FLAG(h, UART_FLAG_RXNE) != RESET) {
-            uint8_t b = (uint8_t)(h->Instance->DR); /* 读 DR 清 RXNE / ORE */
-            g_rx_cb[index](index, b);
+    uint32_t sr = h->Instance->SR;
+    const uint32_t errors = USART_SR_ORE | USART_SR_FE | USART_SR_NE | USART_SR_PE;
+    if (sr & (USART_SR_RXNE | errors)) {
+        uint8_t byte = (uint8_t)h->Instance->DR;
+        g_rx_cb[index](index, (sr & errors) ? -1 : byte);
+    }
+    if ((sr & USART_SR_TXE) && (h->Instance->CR1 & USART_CR1_TXEIE)) {
+        uint8_t byte;
+        if (tx_next[index] && tx_next[index](&byte)) {
+            h->Instance->DR = byte;
         } else {
-            (void)h->Instance->DR;                  /* 仅清 ORE */
+            __HAL_UART_DISABLE_IT(h, UART_IT_TXE);
         }
     }
 }
@@ -207,5 +220,6 @@ const drvp_uart_t drvp_uart = {
     stm32_close,
     stm32_write,
     stm32_set_rx_callback,
-    stm32_irq_enable
+    stm32_irq_enable,
+    stm32_start_tx
 };

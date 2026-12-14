@@ -27,7 +27,8 @@ typedef struct {
     int (*clr_rxbuf)(int index);                       /* 清空接收环形缓冲 */
     int (*irq_enable)(int index, drvp_uart_enable_t enable);
     /* 初始化前可绑定调用方持有的接收环。 */
-    int (*bind_rx)(int index, loopbuf_t *buffer);
+    int (*bind_rx)(int index, loopbuf_t *buffer, void (*event)(bool received));
+    void (*start_tx)(int index, drvp_uart_tx_cb_t next);
 } drv_uart_t;
 
 /* 对外实例：uart->read(0, buf, 100); */

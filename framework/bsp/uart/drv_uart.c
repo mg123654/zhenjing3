@@ -10,23 +10,28 @@
 
 static loopbuf_t *lb_uart_rx[DRVP_UART_MAX];   /* 每个串口一个环形缓冲 */
 
-static int drv_bind_rx(int index, loopbuf_t *buffer)
+static void (*rx_event[DRVP_UART_MAX])(bool received);
+
+static int drv_bind_rx(int index, loopbuf_t *buffer, void (*event)(bool received))
 {
     if (index < 0 || index >= DRVP_UART_MAX || !buffer || lb_uart_rx[index]) {
         return UART_ERR_INVALID;
     }
     lb_uart_rx[index] = buffer;
+    rx_event[index] = event;
     return UART_OK;
 }
 
 /* drvp 接收中断回调：把单字节扔进对应串口的环形缓冲。运行在中断上下文。 */
-static void recv_callback(int index, uint8_t dat)
+static void recv_callback(int index, int dat)
 {
     if (index < 0 || index >= DRVP_UART_MAX) {
         return;
     }
     if (lb_uart_rx[index] != NULL) {
-        loopbuf_write(lb_uart_rx[index], &dat, 1);
+        uint8_t byte = (uint8_t)dat;
+        bool received = dat >= 0 && loopbuf_write(lb_uart_rx[index], &byte, 1) == 1;
+        if (rx_event[index]) rx_event[index](received);
     }
 }
 
@@ -64,6 +69,11 @@ static int drv_write(int index, uint8_t dat)
     return drvp_uart.write(index, dat);
 }
 
+static void drv_start_tx(int index, drvp_uart_tx_cb_t next)
+{
+    drvp_uart.start_tx(index, next);
+}
+
 static int drv_read(int index, void *buf, uint32_t len)
 {
     if (index < 0 || index >= DRVP_UART_MAX) {
@@ -98,6 +108,7 @@ static drv_uart_t do_drv_uart = {
     drv_read,
     drv_clr_rxbuf,
     drv_irq_enable,
-    drv_bind_rx
+    drv_bind_rx,
+    drv_start_tx
 };
 drv_uart_t *uart = &do_drv_uart;
