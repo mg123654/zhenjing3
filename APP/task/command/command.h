@@ -6,6 +6,7 @@ enum {
     CMD_ECHO = 0x00,
     CMD_INFO = 0x01,
     CMD_PREVIEW = 0x02,
+    CMD_GRID = 0x10,
     CMD_POINT = 0xF0,
     CMD_POINT_SIGNED = 0xF1
 };

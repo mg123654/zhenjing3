@@ -14,7 +14,7 @@ typedef struct {
     const calibration_delta_t (*grid)[CAL_GRID_SIZE]; /* NULL 表示零补偿 */
 } calibration_config_t;
 
-/* 配置及表在任务运行期间保持有效且只读。 */
+/* 校正任务只读。更新模块仅在流水线空闲、整表校验成功后替换 grid。 */
 bool calibration_start(const calibration_config_t *config);
 
 /* 单点计算，失败时不修改输出。 */

@@ -15,7 +15,7 @@
 static frame_msg_t s_dma_buf[2][HALF_FRAMES] __attribute__((aligned(4)));
 static int s_dma_handle = -1;
 static volatile bool running;
-static unsigned mirror_pending;
+static volatile unsigned mirror_pending;
 static volatile uint32_t deferred_refills;
 static volatile uint32_t peak_lag_words;
 
@@ -30,6 +30,11 @@ static void clock_off(void)
 bool app_dma_running(void)
 {
     return running;
+}
+
+bool app_dma_stable(void)
+{
+    return !mirror_pending;
 }
 
 static void configure_output(void)

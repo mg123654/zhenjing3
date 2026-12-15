@@ -14,6 +14,7 @@ void xPortSysTickHandler(void);
 /* 基础库 */
 #include "loopbuf_static.h"
 #include "fal.h"
+#include "flashdb.h"
 #include "crc.h"
 #include "utc.h"
 

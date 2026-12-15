@@ -20,6 +20,7 @@ extern "C" {
 /* 预填中心帧，启动循环 DMA 和 PE9 的 2 MHz 时钟。 */
 int app_dma_init(void);
 bool app_dma_running(void);
+bool app_dma_stable(void);
 
 /* 停 DMA（进入安全态时用），保留已配置的分区内容 */
 void app_dma_stop(void);

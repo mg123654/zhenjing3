@@ -1,4 +1,5 @@
 #include "command.h"
+#include "calibration_table/calibration_update.h"
 #include "app_dma.h"
 #include "parser.h"
 #include "framework.h"
@@ -39,6 +40,7 @@ static const cmd_handler_t command_table[] = {
     [CMD_ECHO]  = copy_reply,
     [CMD_INFO]  = device_info,
     [CMD_PREVIEW] = preview,
+    [CMD_GRID] = calibration_update,
     [CMD_POINT] = copy_reply,
     [CMD_POINT_SIGNED] = copy_reply,
 };
@@ -114,5 +116,5 @@ bool command_start(const calibration_config_t *config)
     static TaskHandle_t task;
     if (task || !config) return false;
     settings = config;
-    return xTaskCreate(command_task, "command", 384, NULL, 2, &task) == pdPASS;
+    return xTaskCreate(command_task, "command", 1280, NULL, 2, &task) == pdPASS;
 }

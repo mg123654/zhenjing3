@@ -53,6 +53,15 @@ bool message_init(void)
     return true;
 }
 
+/* 调度器暂停时检查。校正与编码任务都在等待输入，且各环已排空。 */
+bool message_motion_idle(void)
+{
+    return channels[parser_to_calibration].reader && channels[calibration_to_encoder].reader &&
+           !loopbuf_count(&channels[parser_to_calibration].ring) &&
+           !loopbuf_count(&channels[calibration_to_encoder].ring) &&
+           !loopbuf_count(&channels[encoder_to_dma].ring);
+}
+
 static void notify(TaskHandle_t *waiter)
 {
     TaskHandle_t task = __atomic_load_n(waiter, __ATOMIC_SEQ_CST);

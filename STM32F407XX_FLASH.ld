@@ -64,7 +64,7 @@ MEMORY
 {
 RAM (xrw)      : ORIGIN = 0x20000000, LENGTH = 128K
 CCMRAM (xrw)      : ORIGIN = 0x10000000, LENGTH = 64K
-FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 512K
+FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 256K /* S6/S7 reserved for fdb */
 }
 
 /* Define output sections */
@@ -185,6 +185,13 @@ SECTIONS
     _eccmram = .;       /* create a global symbol at ccmram end */
   } >CCMRAM AT> FLASH
 
+
+  /* CPU-only grids. Each is filled and checked before use. */
+  .cal_grid (NOLOAD) :
+  {
+    . = ALIGN(4);
+    *(.cal_grid)
+  } >CCMRAM
 
   /* Uninitialized data section */
   . = ALIGN(4);

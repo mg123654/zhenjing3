@@ -26,12 +26,12 @@ CORE_SOURCES := $(CORE_DIR)/Src/main.c $(CORE_DIR)/Src/app_dma.c \
                 $(HAL_SOURCES) \
                 $(CORE_DIR)/Src/system_stm32f4xx.c $(CORE_DIR)/Src/sysmem.c $(CORE_DIR)/Src/syscalls.c
 
-# Discover application and framework components for the FAL-only build.
-# APP is scanned one level deeper (e.g. APP/task/encoder/) but APP/Core is
+# Discover application and framework components.
+# Scan nested task modules (including calibration_table). APP/Core is
 # excluded because it is handled through CORE_SOURCES above.
-APP_SUBDIRS := $(filter-out APP/Core/%,$(wildcard APP/*/ APP/*/*/))
+APP_SUBDIRS := $(filter-out APP/Core/%,$(wildcard APP/*/ APP/*/*/ APP/task/*/*/))
 COMPONENT_DIRS := APP $(APP_SUBDIRS) $(wildcard framework/bsp/*/ framework/lib/*/ framework/component/*/) framework/bsp
-COMPONENT_DIRS := $(filter-out framework/lib/flashdb,$(patsubst %/,%,$(COMPONENT_DIRS)))
+COMPONENT_DIRS := $(patsubst %/,%,$(COMPONENT_DIRS))
 COMPONENT_SOURCES := $(foreach dir,$(COMPONENT_DIRS),$(wildcard $(dir)/*.c))
 COMPONENT_HEADERS := $(foreach dir,$(COMPONENT_DIRS),$(wildcard $(dir)/*.h))
 

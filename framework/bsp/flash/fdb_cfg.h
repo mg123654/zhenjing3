@@ -24,7 +24,8 @@
 
 /* STM32 小端，不定义 FDB_BIG_ENDIAN */
 
-/* 打印调试信息（走 FDB_PRINT → printf → 已重定向到 USART1） */
-#define FDB_DEBUG_ENABLE
+/* USART1 保留给二进制帧。缓存覆盖两组 32 个块及其清单。 */
+#define FDB_PRINT(...) ((void)0)
+#define FDB_KV_CACHE_TABLE_SIZE 80
 
 #endif /* _FDB_CFG_H_ */

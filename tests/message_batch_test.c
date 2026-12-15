@@ -67,6 +67,10 @@ static void ulTaskNotifyTake(int clear, unsigned timeout)
 int main(void)
 {
     assert(message_init());
+    assert(!message_motion_idle());
+    channels[parser_to_calibration].reader = writer;
+    channels[calibration_to_encoder].reader = writer;
+    assert(message_motion_idle());
     frame_msg_t f;
     for (unsigned i = 0; i < 61; ++i) {
         if (i == 29) {
@@ -76,6 +80,7 @@ int main(void)
         for (unsigned j = 0; j < 20; ++j) f.words[j] = i*20+j;
         assert(message_send(encoder_to_dma, &f, sizeof(f)));
     }
+    assert(!message_motion_idle());
     assert(!message_send(encoder_to_dma, &f, sizeof(f)));
     assert(!message_receive_batch(encoder_to_dma, &f, 1, 1));
     message_wait(encoder_to_dma, WAIT_SPACE); /* Read slots 29..31 and 0..4. */

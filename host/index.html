@@ -76,6 +76,33 @@
       <div id="editor"></div>
     </article>
   </section>
+  <section id="grid" data-title="校正表更新" data-icon="▦" hidden>
+    <article>
+      <div class="row"><h2>导入网格</h2><button id="gridTemplate">下载 CSV 模板</button></div>
+      <p>81 × 81 个节点，按行从左下角开始，先沿 +X 再沿 +Y。每个单位为 10⁻⁶。</p>
+      <input type="file" id="gridFile" accept=".csv,.txt,.bin" aria-label="选择校正表">
+      <p id="gridDetails" class="packet" role="status">等待选择文件</p>
+      <div class="gridGuide">
+        <canvas id="gridMap" width="81" height="81" hidden aria-label="网格补偿幅值预览"></canvas>
+        <div><h2>文件格式</h2>
+          <p>CSV / TXT 每行写一组有符号整数 du,dv。带 row,col,du,dv 表头时可打乱顺序，行列编号从 0 开始。</p>
+          <p>BIN 按小端 int16 交替存放 du 和 dv，无文件头。</p>
+          <small id="gridScale"></small></div>
+      </div>
+    </article>
+    <article>
+      <h2>在线更新</h2>
+      <p id="gridLink"></p>
+      <div class="row"><label for="gridProgress">设备已接收</label><b id="gridCount">0 / 6561</b></div>
+      <progress id="gridProgress" max="6561" value="0"></progress>
+      <div class="row"><label for="gridSaved">Flash 已保存</label><b id="savedCount">0 / 6561</b></div>
+      <progress id="gridSaved" max="6561" value="0"></progress>
+      <p id="gridState" role="status">等待更新</p>
+      <div class="row"><button class="primary" id="gridSend" disabled>开始 / 续传</button><button id="gridPause" disabled>暂停</button></div>
+      <p>请在停机、禁光状态下更新。整表校验通过后立即生效，更新过程不发送运动点。</p>
+      <small>暂停或断电后，重新选择同一文件，点击「开始 / 续传」从已保存位置恢复。</small>
+    </article>
+  </section>
   <article class="history">
     <div class="row"><h2>收发记录</h2><button id="clear">清空</button></div>
     <div id="log" aria-live="polite"></div>
@@ -83,5 +110,6 @@
 </main>
 <script src="protocol.js"></script>
 <script src="trajectory.js"></script>
+<script src="calibration.js"></script>
 <script src="app.js"></script>
 </body></html>

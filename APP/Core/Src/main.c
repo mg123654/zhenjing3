@@ -21,12 +21,11 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include <stdio.h>
-#include <string.h>
 #include "framework.h"
 #include "message.h"
 #include "encoder.h"
 #include "calibration.h"
+#include "calibration_table/calibration_table.h"
 #include "parser.h"
 #include "command.h"
 /* USER CODE END Includes */
@@ -50,7 +49,7 @@
 
 /* USER CODE BEGIN PV */
 /* 未提供实测标定数据时，按原点为场中心的理想 TAN 模型运行。 */
-static const calibration_config_t calibration = {0};
+static calibration_config_t calibration = {0};
 
 /* USER CODE END PV */
 
@@ -67,64 +66,6 @@ void SystemClock_Config(void);
 int __io_putchar(int ch)
 {
     return ch;
-}
-
-/* 验证 FAL 读写擦：在 "conf"(S4) 上擦→写→读回比对；
- * 再擦 "fdb"(S6+S7) 验证多扇区擦除翻译是否正确。 */
-static void fal_test(void)
-{
-    const struct fal_partition *conf = fal_partition_find("conf");
-    const struct fal_partition *fdb  = fal_partition_find("fdb");
-    if (conf == NULL || fdb == NULL) {
-        printf("[FAL-TEST] partition find failed\r\n");
-        return;
-    }
-
-    /* --- 测试1：conf 分区擦→写→读回（单扇区 S4，64KB） --- */
-    if (fal_partition_erase_all(conf) < 0) {
-        printf("[FAL-TEST] conf erase_all FAIL\r\n");
-        return;
-    }
-
-    uint8_t buf[16];
-    memset(buf, 0, sizeof(buf));
-    if (fal_partition_read(conf, 0, buf, sizeof(buf)) < 0) {
-        printf("[FAL-TEST] conf read FAIL\r\n");
-        return;
-    }
-    int erased_ok = 1;
-    for (size_t i = 0; i < sizeof(buf); i++) {
-        if (buf[i] != 0xFF) { erased_ok = 0; break; }
-    }
-    printf("[FAL-TEST] conf after erase all 0xFF: %s\r\n", erased_ok ? "PASS" : "FAIL");
-
-    const char *msg = "hello fal stm32f4";   /* 正好 16 字节 */
-    if (fal_partition_write(conf, 0, (const uint8_t *)msg, 16) < 0) {
-        printf("[FAL-TEST] conf write FAIL\r\n");
-        return;
-    }
-    memset(buf, 0, sizeof(buf));
-    if (fal_partition_read(conf, 0, buf, 16) < 0) {
-        printf("[FAL-TEST] conf readback FAIL\r\n");
-        return;
-    }
-    printf("[FAL-TEST] conf write/read cmp: %s\r\n",
-           (memcmp(buf, msg, 16) == 0) ? "PASS" : "FAIL");
-
-    /* --- 测试2：fdb 分区擦全部（跨 S6+S7 两个不等大扇区） --- */
-    if (fal_partition_erase_all(fdb) < 0) {
-        printf("[FAL-TEST] fdb erase_all FAIL\r\n");
-        return;
-    }
-    uint8_t b;
-    int fdb_ok = 1;
-    uint32_t probes[] = {0, 0x1FFFF, 0x20000, 0x3FFFF}; /* S6起/S6末/S7起/S7末 */
-    for (size_t i = 0; i < sizeof(probes) / sizeof(probes[0]); i++) {
-        if (fal_partition_read(fdb, probes[i], &b, 1) < 0 || b != 0xFF) {
-            fdb_ok = 0;
-        }
-    }
-    printf("[FAL-TEST] fdb(S6+S7) multi-sector erase: %s\r\n", fdb_ok ? "PASS" : "FAIL");
 }
 
 /* USER CODE END 0 */
@@ -158,12 +99,14 @@ int main(void)
 
   /* Initialize all configured peripherals */
   /* USER CODE BEGIN 2 */
+  __HAL_RCC_CCMDATARAMEN_CLK_ENABLE();
+  calibration_table_init(&calibration);
   if (!message_init() ||
       uart->init(0, 115200) != UART_OK ||
       uart->open(0) != UART_OK) {
     Error_Handler();
   }
-  fal_init();
+
   if (!encoder_start() || !calibration_start(&calibration) ||
       !command_start(&calibration) || !parser_start()) {
     Error_Handler();

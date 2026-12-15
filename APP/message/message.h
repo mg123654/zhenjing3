@@ -41,6 +41,7 @@ typedef enum {
 } message_handle_t;
 
 bool message_init(void);
+bool message_motion_idle(void);
 bool message_send(message_handle_t handle, const void *item, uint32_t size);
 bool message_receive(message_handle_t handle, void *item, uint32_t size);
 /* 批量取完整消息，返回实际条数。每批最多唤醒一次写者。 */

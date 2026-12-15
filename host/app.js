@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 const defaults = {cx:0, cy:0, grid:false, ready:false, ids:Object.keys(commands).map(Number)};
 let device = defaults, page, selected = 0, port, reader, pending, synced = false;
 let view, connecting = false;
+let gridFile=null, uploading=false, pauseGrid=false;
 let pathMode=false, run=null, vertices=[], planned=[], lastAck=0, painted=0;
 const inPath = () => page==="move" && pathMode;
 const circleMode = () => $("shape").value==="circle";
@@ -257,9 +258,115 @@ function requestBody(id) {
   return descriptor(id).kind==="query" ? new Uint8Array() : parseHex($("hex").value);
 }
 
+function gridProgress(next,saved) {
+  $("gridProgress").value=next;
+  $("gridSaved").value=saved;
+  $("gridCount").textContent=next+" / "+Grid.count;
+  $("savedCount").textContent=saved+" / "+Grid.count;
+}
+
+function refreshGrid() {
+  const supported=synced && device.ids.includes(16);
+  $("gridLink").textContent=!synced?"连接串口后自动检查固件支持。":
+    supported?"已支持 0x10 · 每帧最多 13 个节点":"当前固件不支持校正表更新";
+  $("gridSend").disabled=!gridFile || !supported || !port || !!pending || !!run || uploading;
+  $("gridPause").disabled=!uploading || pauseGrid;
+  $("gridFile").disabled=uploading;
+  for(const btn of $("nav").children) btn.disabled=uploading;
+}
+
+$("gridTemplate").onclick=()=>{
+  const rows=["row,col,du,dv"];
+  for(let i=0;i<Grid.count;i++) rows.push([Math.floor(i/81),i%81,"",""].join(","));
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([rows.join("\r\n")],{type:"text/csv"}));
+  a.download="calibration-81x81.csv";
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+
+$("gridFile").onchange=async e=>{
+  const file=e.target.files[0];
+  gridFile=null;
+  gridProgress(0,0);
+  refreshGrid();
+  $("gridState").textContent="等待更新";
+  $("gridState").className="";
+  $("gridMap").hidden=true;
+  $("gridScale").textContent="";
+  const details=$("gridDetails");
+  details.textContent="等待选择文件";
+  details.className="packet";
+  if(!file) return;
+  try {
+    if(file.size>1024*1024) throw Error("文件超过 1 MB");
+    if(!/\.(bin|csv|txt)$/i.test(file.name)) throw Error("请选择 CSV、TXT 或 BIN");
+    const data=await (/\.bin$/i.test(file.name)?file.arrayBuffer():file.text());
+    if(file!==$("gridFile").files[0]) return;
+    gridFile=Grid.parse(data);
+    const v=new DataView(gridFile.bytes.buffer), values=[];
+    for(let i=0;i<Grid.count;i++) values.push(Math.hypot(v.getInt16(i*4,true),v.getInt16(i*4+2,true)));
+    const peak=Math.max(...values), ctx=$("gridMap").getContext("2d");
+    values.forEach((n,i)=>{
+      ctx.fillStyle="hsl(174 66% "+(96-67*n/(peak||1))+"%)";
+      ctx.fillRect(i%81,80-Math.floor(i/81),1,1);
+    });
+    $("gridMap").hidden=false;
+    $("gridScale").textContent="颜色越深，补偿幅值越大 · 峰值 "+peak.toFixed(2)+" × 10⁻⁶";
+    details.textContent="6,561 节点 · 26,244 字节 · CRC32 "+gridFile.id.toString(16).padStart(8,"0").toUpperCase();
+  } catch(err) {
+    gridFile=null;
+    details.className="packet error";
+    details.textContent=err.message;
+  }
+  refreshGrid();
+};
+
+$("gridPause").onclick=()=>{
+  pauseGrid=true;
+  $("gridState").textContent="当前帧应答后暂停";
+  refreshGrid();
+};
+
+$("gridSend").onclick=async()=>{
+  if($("gridSend").disabled) return;
+  uploading=true;
+  pauseGrid=false;
+  refresh();
+  const state=$("gridState");
+  state.className="";
+  state.textContent="正在查询已保存进度…";
+  try {
+    let index;
+    do {
+      const body=Grid.packet(gridFile,index);
+      const result=Grid.ack(await send(16,null,body),body);
+      gridProgress(result.next,result.saved);
+      if(index===undefined) log("网格更新 · 从节点 "+result.next+" 开始","tx");
+      index=result.next;
+      if(index===Grid.count) {
+        state.textContent="校正表已校验并生效";
+        device.grid=true;
+        break;
+      }
+      state.textContent=pauseGrid? "已暂停 · 可从节点 "+result.saved+" 续传":"传输中 · "+(index/Grid.count*100).toFixed(1)+"%";
+    } while(!pauseGrid);
+    log(state.textContent,"rx");
+  } catch(err) {
+    state.textContent=err.message+"，可重新连接后续传";
+    state.className="error";
+    log(state.textContent,"error");
+  } finally {
+    uploading=false;
+    refresh();
+    if(port && $("gridSaved").value===Grid.count) await send(1);
+  }
+};
+
 function refresh() {
+  refreshGrid();
   const id=current(), point=isPoint(id), cmd=descriptor(id);
-  $("status").textContent = run ? "轨迹下发中" : pending ? "等待 "+code(pending.id)+" 应答" : port ? "串口已连接" : "离线预览";
+  $("status").textContent = uploading ? "校正表更新中" : run ? "轨迹下发中" : pending ? "等待 "+code(pending.id)+" 应答" : port ? "串口已连接" : "离线预览";
   $("status").className=port?"on":"";
   $("link").textContent=port?"已连接 · USB 串口":"未连接设备";
   $("connect").textContent=port?"断开连接":"连接串口";
@@ -269,7 +376,7 @@ function refresh() {
     (device.grid?"已配置校正表":"理想 TAN 映射")+"  ·  "+
     (!synced?(device===defaults?"设备状态未同步，当前显示默认参数":"旧版固件，仅支持非负坐标，场中心与输出状态未知"):device.ready?"XY2 正在输出，无到位反馈":"XY2 输出未就绪，可试算或重新同步");
   $("source").textContent = synced?"来自设备命令表":device===defaults?"本地命令定义":"旧版固件兼容列表";
-  $("sync").disabled=!port || !!pending || !!run;
+  $("sync").disabled=uploading || !port || !!pending || !!run;
   $("list").replaceChildren();
   for(const key of device.ids) {
     const btn=document.createElement("button");
@@ -297,7 +404,7 @@ function refresh() {
   $("center").hidden=!point;
   $("mode").textContent=code(id);
   $("send").textContent=id===2?"仅试算位置字（不移动）":point?"发送目标点":"发送命令";
-  $("send").disabled=!port || !!pending || device===defaults || !device.ids.includes(id) ||
+  $("send").disabled=uploading || id===16 || !port || !!pending || device===defaults || !device.ids.includes(id) ||
     (synced && !device.ready && (id===240 || id===241));
   try {
     $("preview").textContent="TX  "+hex(pack(id,requestBody(id),$("crc").checked));
@@ -375,6 +482,10 @@ function receive({id,body,raw}) {
   const req=pending;
   clearTimeout(req.timer);
   pending=null;
+  if(req.grid) {
+    req.ack.resolve(body);
+    return;
+  }
   if(req.ack) {
     try {
       const result=feedback(id,body,req.body);
@@ -393,24 +504,25 @@ function receive({id,body,raw}) {
   refresh();
 }
 
-async function send(id,xyz) {
-  if(!port || pending || (run && !xyz)) {
-    if(xyz) throw Error("串口未连接或正在等待应答");
+async function send(id,xyz,gridBody) {
+  if(!port || pending || (run && !xyz) || (uploading && !gridBody)) {
+    if(xyz || gridBody) throw Error("串口未连接或正在等待应答");
     return;
   }
   const active=port;
   let writer;
   try {
-    const body=xyz?pointPayload(id,xyz,device):requestBody(id), raw=pack(id,body,$("crc").checked);
+    const body=gridBody || (xyz?pointPayload(id,xyz,device):requestBody(id)), raw=pack(id,body,$("crc").checked);
     writer=active.writable.getWriter();
     const timer=setTimeout(()=>{
       log(code(id)+" 应答超时，已断开以避免迟到应答错配，请检查 CRC 和固件","error");
       disconnect();
-    },1500);
-    pending={id,body,timer};
-    if(xyz) {
+    },gridBody?15000:1500);
+    pending={id,body,timer,grid:!!gridBody};
+    if(xyz || gridBody) {
       const ack=new Promise((resolve,reject)=>{pending.ack={resolve,reject};});
-      await Promise.all([writer.write(raw),ack]);
+      const [,response]=await Promise.all([writer.write(raw),ack]);
+      return response;
     } else {
       log("TX  "+code(id)+"  "+hex(raw)+(isPoint(id)?"　目标 ("+coords().join(", ")+") mm":""),"tx");
       refresh();
@@ -421,7 +533,7 @@ async function send(id,xyz) {
       log(e.message,"error");
       disconnect();
     }
-    if(xyz) throw e;
+    if(xyz || gridBody) throw e;
   } finally { writer?.releaseLock(); }
 }
 async function disconnect() {

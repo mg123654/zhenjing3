@@ -7,6 +7,13 @@
 #include <stdio.h>
 #include <string.h>
 
+uint8_t calibration_update(uint8_t len, const uint8_t *data, uint8_t *reply, uint8_t capacity)
+{
+    assert(len == 1 && data[0] == 7 && capacity == 64);
+    reply[0] = 9;
+    return 1;
+}
+
 static TaskHandle_t parser, command;
 static jmp_buf idle;
 static tx_msg_t input, output;
@@ -84,7 +91,8 @@ int main(void)
 {
     static const calibration_config_t config = {0};
     assert(parser_start() && command_start(&config));
-    exchange((cmd_msg_t){.cmd=1}, (cmd_msg_t){0,15,{1,0,0,0,0,0,0,0,0,0,0,1,2,240,241}});
+    exchange((cmd_msg_t){.cmd=1}, (cmd_msg_t){0,16,{1,0,0,0,0,0,0,0,0,0,0,1,2,16,240,241}});
+    exchange((cmd_msg_t){16,1,{7}}, (cmd_msg_t){0,1,{9}});
     exchange((cmd_msg_t){0,2,{85,170}}, (cmd_msg_t){0,2,{85,170}});
     exchange((cmd_msg_t){.cmd=2}, (cmd_msg_t){0,1,{2}});
     exchange((cmd_msg_t){2,6,{0}}, (cmd_msg_t){0,1,{4}});
@@ -94,7 +102,7 @@ int main(void)
     exchange(p, (cmd_msg_t){0,1,{5}});
     assert(points == 0);
     running = true;
-    exchange((cmd_msg_t){.cmd=1}, (cmd_msg_t){0,15,{1,2,0,0,0,0,0,0,0,0,0,1,2,240,241}});
+    exchange((cmd_msg_t){.cmd=1}, (cmd_msg_t){0,16,{1,2,0,0,0,0,0,0,0,0,0,1,2,16,240,241}});
     exchange(p, (cmd_msg_t){0});
     assert(points == 1 && last.x == -12000 && last.y == 0 && last.h == 8000);
     p.cmd = 240;

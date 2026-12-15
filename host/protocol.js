@@ -75,6 +75,7 @@ const commands = {
   0: {name: "通信回显", kind: "hex", hint: "输入十六进制载荷，返回内容应与发送内容一致。"},
   1: {name: "设备信息", kind: "query", hint: "读取场中心、校正表状态、输出状态和已注册命令。"},
   2: {name: "位置字试算", kind: "point", hint: "由控制卡计算 WX、WY，不入点队列，不驱动振镜。"},
+  16: {name: "网格校正表更新", kind: "hex", hint: "请使用侧栏「校正表更新」导入文件、传输和续传。"},
   240: {name: "无符号目标点", kind: "point", hint: "兼容原协议，X、Y 均不可为负。"},
   241: {name: "有符号目标点", kind: "point", hint: "支持四象限坐标。应答仅确认点已入队。"}
 };

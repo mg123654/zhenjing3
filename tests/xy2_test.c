@@ -137,12 +137,14 @@ int main(int argc, char **argv)
     assert(timer.CR1 && queued && !memcmp(words,words+20,80));
     left = 150;
     event(13,DRVP_DMA_EVT_HT,NULL);
+    assert(!app_dma_stable());
     assert(app_dma_running() && words[0] == 0x33333333 && !queued);
     for (unsigned i=20; i<160; ++i) assert(words[i] == 0x55555555);
     left = 310;
     event(13,DRVP_DMA_EVT_TC,NULL);
     left = 150;
     event(13,DRVP_DMA_EVT_HT,NULL);
+    assert(app_dma_stable());
     for (unsigned i=0; i<320; ++i) assert(words[i] == 0x55555555);
     left = 8;
     event(13,DRVP_DMA_EVT_HT,NULL);

@@ -67,7 +67,16 @@ textarea{height:100px;resize:vertical}
 #pathInputs input[type=checkbox]{accent-color:var(--accent)}
 .pathParams input[type=number]{margin-top:4px;color:var(--ink);padding:7px}
 #summary{margin:10px 0;padding:9px 12px}
-#progress{display:block;width:100%;height:8px;accent-color:var(--accent)}
+#gridFile{width:100%;max-width:100%;background:#f7fafb}
+#gridTemplate{font-size:12px}
+.gridGuide{display:flex;flex-wrap:wrap;align-items:center;gap:18px}
+.gridGuide div{flex:1;min-width:160px}
+#gridMap{width:162px;height:162px;min-height:0;flex:none;image-rendering:pixelated;cursor:default}
+#grid progress{margin:6px 0 18px}
+#gridPause{white-space:nowrap}
+#gridState,#gridScale{color:var(--accent)}
+section#grid #gridSaved{accent-color:#4473b6}
+#grid progress,#progress{display:block;width:100%;height:8px;accent-color:var(--accent)}
 #pathStatus{margin:7px 0;color:var(--accent);font-size:13px}
 #stopPath{color:#b52b23;border-color:#e9b7ad;padding:11px 16px;white-space:nowrap}
 #stopPath:enabled{background:#bb392f;color:white}
