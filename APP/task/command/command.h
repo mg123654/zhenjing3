@@ -7,6 +7,8 @@ enum {
     CMD_INFO = 0x01,
     CMD_PREVIEW = 0x02,
     CMD_GRID = 0x10,
+    CMD_PRAM_READ = 0x11,
+    CMD_PRAM_WRITE = 0x12,
     CMD_POINT = 0xF0,
     CMD_POINT_SIGNED = 0xF1
 };

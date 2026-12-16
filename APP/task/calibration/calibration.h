@@ -2,15 +2,16 @@
 #define APP_CALIBRATION_H
 
 #include "message.h"
+#include "pram.h"
 
 /* 参考面 z=1000 mm，网格间距 10 mm，行对应 v，列对应 u。 */
-#define CAL_GRID_SIZE 81U
+#define CAL_GRID_SIZE PRAM_GRID_SIZE
 typedef struct {
     int16_t du, dv;  /* 反演后的命令补偿量，1 LSB = 1e-6 */
 } calibration_delta_t;
 
 typedef struct {
-    float center_x_mm, center_y_mm;
+    const pram_t *params;
     const calibration_delta_t (*grid)[CAL_GRID_SIZE]; /* NULL 表示零补偿 */
 } calibration_config_t;
 

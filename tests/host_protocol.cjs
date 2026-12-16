@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const {parseHex, hex, pack, pointPayload, Decoder, info, crc8} = require("../host/protocol.js");
+const {parseHex, hex, pack, pointPayload, Decoder, info, crc8, pramPayload, readPram, planeLimit} = require("../host/protocol.js");
 const d = info(parseHex("01 00 00 00 00 00 00 00 00 00 00 01 02 F0 F1"));
 assert.deepEqual(d.ids,[0,1,2,240,241]);
 assert.equal(hex(pointPayload(241,[-240,0,800],d)), "20 D1 00 00 40 1F");
@@ -10,6 +10,15 @@ assert.throws(()=>pointPayload(241,[405,0,1000],d));
 assert.throws(()=>pointPayload(241,[0,.01,1000],d));
 assert.throws(()=>parseHex("A0 B"));
 assert.equal(crc8(Buffer.from("123456789")), 0xf4);
+assert.equal(hex(pramPayload(12.5,-6,200)), "01 00 00 48 41 00 00 C0 C0 00 00 48 43 5F EC EE B9");
+assert.throws(()=>pramPayload(0,0,400));
+assert.throws(()=>pramPayload(NaN,0,0));
+assert.throws(()=>readPram(new Uint8Array(34)),/CRC32/);
+const limited={...d,cx:12.5,cy:-6,zRef:1000,workHalf:200};
+assert.equal(planeLimit(limited),0.2);
+assert.doesNotThrow(()=>pointPayload(241,[112.5,-6,500],limited));
+assert.throws(()=>pointPayload(241,[112.52,-6,500],limited));
+assert.doesNotThrow(()=>pointPayload(241,[112.52,-6,1000],limited));
 for(const crc of [false,true]){
   const decoder = new Decoder(crc);
   const frame = pack(0,[85,170,255],crc);

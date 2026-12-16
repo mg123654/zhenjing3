@@ -35,7 +35,7 @@ article{min-width:0;border-radius:13px;border:1px solid var(--line);padding:20px
 .plot{display:flex;flex-direction:column}
 canvas{display:block;width:100%;height:clamp(330px,45vh,570px);margin:10px 0;cursor:crosshair;flex:1;min-height:330px}
 .foot b,.rx,#mode{color:var(--accent)}
-#fields label{display:flex;align-items:center;gap:10px;margin:12px 0;font-weight:600}
+#pramFields label,#fields label{display:flex;align-items:center;gap:10px;margin:12px 0;font-weight:600}
 input[type=number]{flex:1;min-width:0;width:100%;text-align:right;font:16px Consolas,monospace;color:var(--ink);background:#f7fafb;padding:10px}
 input:focus,textarea:focus{outline:2px solid #45c7b3}
 #actions .row{margin-top:18px}

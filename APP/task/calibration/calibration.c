@@ -2,22 +2,25 @@
 #include "framework.h"
 #include <math.h>
 
-#define ANGLE_MAX_RAD 0.3839724354f  /* 22° */
-#define GRID_STEP     0.01f
+#define DEG_TO_RAD 0.01745329252f
 
 static float bilinear(float a, float b, float c, float d, float x, float y)
 {
     float top = a + x * (b - a);
     float bottom = c + x * (d - c);
-    return (top + y * (bottom - top)) * 1e-6f;
+    return top + y * (bottom - top);
 }
 
-static bool compensate(const calibration_delta_t grid[][CAL_GRID_SIZE], float *u, float *v)
+static bool compensate(const calibration_config_t *config, float *u, float *v)
 {
+    const pram_t *p = config->params;
+    const calibration_delta_t (*grid)[CAL_GRID_SIZE] = config->grid;
+    const float step = p->grid_step_mm / p->z_ref_mm;
+    const float lsb = p->delta_lsb_mm / p->z_ref_mm;
     const unsigned last = CAL_GRID_SIZE - 1U;
     const float half = last * 0.5f;
-    float x = *u / GRID_STEP;
-    float y = *v / GRID_STEP;
+    float x = *u / step;
+    float y = *v / step;
     if (!(fabsf(x) <= half && fabsf(y) <= half)) return false;
 
     /* 最后一行、列属于末格，插值权重为 1。 */
@@ -29,27 +32,34 @@ static bool compensate(const calibration_delta_t grid[][CAL_GRID_SIZE], float *u
     y -= j;
     const calibration_delta_t *a = &grid[j][i];
     const calibration_delta_t *b = &grid[j + 1U][i];
-    *u -= bilinear(a[0].du, a[1].du, b[0].du, b[1].du, x, y);
-    *v -= bilinear(a[0].dv, a[1].dv, b[0].dv, b[1].dv, x, y);
+    *u -= bilinear(a[0].du, a[1].du, b[0].du, b[1].du, x, y) * lsb;
+    *v -= bilinear(a[0].dv, a[1].dv, b[0].dv, b[1].dv, x, y) * lsb;
     return true;
 }
 
 bool calibration_compute(const calibration_config_t *config, const point_t *point,
                          position_msg_t *position)
 {
-    if (!config || !point || !position || !point->h) return false;
+    if (!config || !config->params || !point || !position || !point->h) return false;
 
     /* 统一换算为微米，再按靶面距离归一化。 */
+    const pram_t *p = config->params;
     float z = point->h * 100.0f;
-    float u = (point->x * 20.0f - config->center_x_mm * 1000.0f) / z;
-    float v = (point->y * 20.0f - config->center_y_mm * 1000.0f) / z;
-    if (config->grid && !compensate(config->grid, &u, &v)) return false;
+    float u = (point->x * 20.0f - p->center_x_mm * 1000.0f) / z;
+    float v = (point->y * 20.0f - p->center_y_mm * 1000.0f) / z;
+    if (p->work_half_mm > 0.0f) {
+        float limit = p->work_half_mm / p->z_ref_mm;
+        if (fabsf(u) > limit || fabsf(v) > limit) return false;
+    }
+    if (config->grid && !compensate(config, &u, &v)) return false;
+
+    const float angle_max = p->angle_max_deg * DEG_TO_RAD;
 
     float tx = atanf(u);
     float ty = atanf(v);
-    if (!(fabsf(tx) <= ANGLE_MAX_RAD && fabsf(ty) <= ANGLE_MAX_RAD)) return false;
+    if (!(fabsf(tx) <= angle_max && fabsf(ty) <= angle_max)) return false;
 
-    const float scale = 32767.0f / ANGLE_MAX_RAD;
+    const float scale = 32767.0f / angle_max;
     position->wx = 32768L + lroundf(tx * scale);
     position->wy = 32768L + lroundf(ty * scale);
     return true;
@@ -96,6 +106,6 @@ static void calibration_task(void *arg)
 bool calibration_start(const calibration_config_t *config)
 {
     static TaskHandle_t task;
-    if (task || !config) return false;
+    if (task || !config || !config->params) return false;
     return xTaskCreate(calibration_task, "calibration", 320, (void *)config, 2, &task) == pdPASS;
 }

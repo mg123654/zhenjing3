@@ -23,7 +23,7 @@ assert.throws(()=>Grid.ack(new Uint8Array(13),Grid.packet(table)),/CRC/);
     for (;;) {
       const {done,value}=await lines.next();
       if(done) throw Error("Firmware mock exited");
-      if(value==="RESET" || /^[0-9a-f]{26}$/.test(value)) return value;
+      if(value==="RESET" || /^(?:[0-9a-f]{2})+$/.test(value)) return value;
     }
   }
   try {
@@ -43,7 +43,11 @@ assert.throws(()=>Grid.ack(new Uint8Array(13),Grid.packet(table)),/CRC/);
           writable:new WritableStream({async write(data){
             const crc=document.getElementById("crc").checked;
             const [{id,body}]=new Decoder(crc).push(data);
-            if(id===1) return rx.enqueue(pack(1,[1,active?3:2,0,0,0,0,0,0,0,0,0,1,2,16,240,241],crc));
+            if(id===1) return rx.enqueue(pack(1,[1,active?3:2,0,0,0,0,0,0,0,0,0,1,2,16,17,18,240,241],crc));
+            if(id===17 || id===18) {
+              const reply=parseHex(await cardExchange((id===17?"P":"W")+hex(body).replaceAll(" ","")));
+              return rx.enqueue(pack(id,reply,crc));
+            }
             if(id!==16) throw Error("Unexpected command");
             const reply=parseHex(await cardExchange(hex(body).replaceAll(" ","")));
             const result=Grid.ack(reply,body);
@@ -60,6 +64,17 @@ assert.throws(()=>Grid.ack(new Uint8Array(13),Grid.packet(table)),/CRC/);
     await page.waitForSelector("#gridDetails.error");
     await page.setInputFiles("#gridFile",{name:"test.csv",mimeType:"text/csv",buffer:Buffer.from(csv)});
     await page.click("#connect");
+    await page.click("#nav-console");
+    await page.getByRole("button",{name:/0x12/}).click();
+    await page.waitForFunction(()=>document.getElementById("pramX").value==="0");
+    await page.fill("#pramX","12.5");
+    await page.fill("#pramY","-6");
+    await page.fill("#pramHalf","400");
+    assert(await page.isDisabled("#send"));
+    await page.fill("#pramHalf","200");
+    await page.click("#send");
+    await page.waitForFunction(()=>document.getElementById("pramSummary").textContent.includes("Flash 已保存"));
+    await page.click("#nav-grid");
     await page.click("#gridSend");
     await page.waitForFunction(()=>document.getElementById("gridState").textContent.includes("已暂停"));
     assert.deepEqual(await page.evaluate(()=>historyGrid.at(-1)),{next:247,saved:208});
@@ -70,6 +85,9 @@ assert.throws(()=>Grid.ack(new Uint8Array(13),Grid.packet(table)),/CRC/);
     await page.setInputFiles("#gridFile",{name:"test.bin",mimeType:"application/octet-stream",buffer:Buffer.from(table.bytes)});
     await page.click("#gridSend");
     await page.waitForFunction(()=>document.getElementById("notice").textContent.includes("已配置校正表"));
+    await page.waitForFunction(()=>document.getElementById("notice").textContent.includes("参考面工作半幅 200"));
+    assert.equal(await page.inputValue("#pramX"),"12.5");
+    assert.equal(await page.inputValue("#pramY"),"-6");
     const frames=await page.evaluate(()=>historyGrid);
     assert.deepEqual(frames[20],{next:208,saved:208});
     assert.deepEqual(frames.at(-1),{next:6561,saved:6561});

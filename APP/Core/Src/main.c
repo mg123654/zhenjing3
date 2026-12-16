@@ -24,6 +24,7 @@
 #include "framework.h"
 #include "message.h"
 #include "encoder.h"
+#include "pram.h"
 #include "calibration.h"
 #include "calibration_table/calibration_table.h"
 #include "parser.h"
@@ -48,8 +49,7 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-/* 未提供实测标定数据时，按原点为场中心的理想 TAN 模型运行。 */
-static calibration_config_t calibration = {0};
+static calibration_config_t calibration;
 
 /* USER CODE END PV */
 
@@ -100,6 +100,8 @@ int main(void)
   /* Initialize all configured peripherals */
   /* USER CODE BEGIN 2 */
   __HAL_RCC_CCMDATARAMEN_CLK_ENABLE();
+  pram_init();
+  calibration.params = g_pram;
   calibration_table_init(&calibration);
   if (!message_init() ||
       uart->init(0, 115200) != UART_OK ||

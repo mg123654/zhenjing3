@@ -1,4 +1,5 @@
 #include "command.h"
+#include "pram.h"
 #include "calibration_table/calibration_update.h"
 #include "app_dma.h"
 #include "parser.h"
@@ -41,6 +42,8 @@ static const cmd_handler_t command_table[] = {
     [CMD_INFO]  = device_info,
     [CMD_PREVIEW] = preview,
     [CMD_GRID] = calibration_update,
+    [CMD_PRAM_READ] = pram_read_cmd,
+    [CMD_PRAM_WRITE] = pram_write_cmd,
     [CMD_POINT] = copy_reply,
     [CMD_POINT_SIGNED] = copy_reply,
 };
@@ -56,8 +59,8 @@ static uint8_t device_info(uint8_t argc, const uint8_t *argv, uint8_t *reply, ui
     }
     reply[0] = 1;
     reply[1] = (settings->grid ? 1U : 0U) | (app_dma_running() ? 2U : 0U);
-    memcpy(reply + 2, &settings->center_x_mm, 4);
-    memcpy(reply + 6, &settings->center_y_mm, 4);
+    memcpy(reply + 2, &settings->params->center_x_mm, 4);
+    memcpy(reply + 6, &settings->params->center_y_mm, 4);
     uint8_t len = 10;
     for (unsigned i = 0; i < sizeof(command_table) / sizeof(command_table[0]); ++i) {
         if (!command_table[i]) continue;
@@ -114,7 +117,7 @@ static void command_task(void *arg)
 bool command_start(const calibration_config_t *config)
 {
     static TaskHandle_t task;
-    if (task || !config) return false;
+    if (task || !config || !config->params) return false;
     settings = config;
     return xTaskCreate(command_task, "command", 1280, NULL, 2, &task) == pdPASS;
 }

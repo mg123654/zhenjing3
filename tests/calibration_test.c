@@ -53,11 +53,21 @@ static unsigned word(double u)
 
 int main(void)
 {
-    calibration_config_t cfg = {400, 400, grid};
+    pram_t params = PRAM_DEFAULTS;
+    params.center_x_mm = params.center_y_mm = 400;
+    calibration_config_t cfg = {&params, grid};
     position_msg_t out;
     point_t p = {20000, 20000, 10000};
     assert(calibration_compute(&cfg, &p, &out));
     assert(out.wx == 32768 && out.wy == 32768);
+    params.work_half_mm = 200;
+    p = (point_t){25000,20000,5000};
+    assert(calibration_compute(&cfg, &p, &out));
+    ++p.x;
+    assert(!calibration_compute(&cfg, &p, &out));
+    p.h = 10000;
+    assert(calibration_compute(&cfg, &p, &out));
+    params.work_half_mm = 0;
     for (int i = 0; i <= 40000; i += 500) {
         p = (point_t){i, 40000 - i, 10000};
         assert(calibration_compute(&cfg, &p, &out));
@@ -88,7 +98,8 @@ int main(void)
     p.x = 40500;
     assert(!calibration_compute(&cfg, &p, &out));
 
-    cfg = (calibration_config_t){0, 0, grid};
+    params.center_x_mm = params.center_y_mm = 0;
+    cfg.grid = grid;
     grid[40][70].du = 1200;
     assert(calibration_start(&cfg) && !calibration_start(&cfg));
     if (!setjmp(done)) run(context);

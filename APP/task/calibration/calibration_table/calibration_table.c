@@ -1,8 +1,8 @@
 #include "calibration_table.h"
 #include "framework.h"
+#include "pram_store.h"
 #include <string.h>
 
-#define SECTOR_BYTES (128U * 1024U)
 _Static_assert(sizeof(calibration_delta_t) == 4, "du,dv must be packed int16");
 _Static_assert(CAL_POINTS <= 65535 && CAL_POINTS <= 100 * CAL_BLOCK, "grid size");
 
@@ -11,7 +11,6 @@ typedef struct {
 } manifest_t;
 
 typedef calibration_delta_t grid_t[CAL_GRID_SIZE][CAL_GRID_SIZE];
-static struct fdb_kvdb db;
 /* CCM 不供 DMA 访问。上电不清零，完整回读校验后才允许发布。 */
 static grid_t grids[2] __attribute__((section(".cal_grid"), aligned(4)));
 static calibration_config_t *settings;
@@ -20,22 +19,6 @@ static manifest_t current, stage;
 static uint16_t next;
 static bool receiving;
 static const char *const headers[] = {"cal1.A", "cal1.B"};
-
-static bool read_blob(const char *key, void *data, size_t len)
-{
-    struct fdb_blob blob;
-    struct fdb_kv kv;
-    if (!fdb_kv_get_obj(&db, key, &kv) || !kv.crc_is_ok ||
-        kv.status != FDB_KV_WRITE || kv.value_len != len) return false;
-    fdb_kv_to_blob(&kv, fdb_blob_make(&blob, data, len));
-    return fdb_blob_read(&db.parent, &blob) == len;
-}
-
-static bool write_blob(const char *key, const void *data, size_t len)
-{
-    struct fdb_blob blob;
-    return fdb_kv_set_blob(&db, key, fdb_blob_make(&blob, data, len)) == FDB_NO_ERR;
-}
 
 static void block_key(char key[10], unsigned slot, unsigned start)
 {
@@ -60,27 +43,9 @@ static bool restore(unsigned slot, const manifest_t *m)
         block_key(key, slot, i);
         unsigned count = m->saved - i;
         if (count > CAL_BLOCK) count = CAL_BLOCK;
-        if (!read_blob(key, at(slot, i), count * 4)) return false;
+        if (!pram_store_read(key, at(slot, i), count * 4)) return false;
     }
     return fdb_calc_crc32(0, grids[slot], m->saved * 4) == m->prefix_crc;
-}
-
-/* 只允许空白分区或已有 FlashDB 2.2 (8 bit 写粒度) 的分区自动修复扇区。 */
-static bool known_partition(const struct fal_partition *part)
-{
-    if (!part || part->offset != 2 * SECTOR_BYTES || part->len != 2 * SECTOR_BYTES)
-        return false;
-    uint32_t words[32];
-    for (unsigned i = 0; i < part->len; i += SECTOR_BYTES) {
-        if (fal_partition_read(part, i, (uint8_t *)words, 12) != 12) return false;
-        if (words[2] == 0x30424446U) return true; /* FDB0 */
-    }
-    for (unsigned i = 0; i < part->len; i += sizeof(words)) {
-        if (fal_partition_read(part, i, (uint8_t *)words, sizeof(words)) != sizeof(words))
-            return false;
-        for (unsigned j = 0; j < 32; ++j) if (words[j] != UINT32_MAX) return false;
-    }
-    return true;
 }
 
 bool calibration_table_init(calibration_config_t *config)
@@ -91,15 +56,11 @@ bool calibration_table_init(calibration_config_t *config)
     active = 0;
     if (!config) return false;
     config->grid = NULL;
-    if (fal_init() <= 0 || !known_partition(fal_partition_find("fdb"))) return false;
-    memset(&db, 0, sizeof(db));
-    uint32_t sector = SECTOR_BYTES;
-    fdb_kvdb_control(&db, FDB_KVDB_CTRL_SET_SEC_SIZE, &sector);
-    if (fdb_kvdb_init(&db, "grid", "fdb", NULL, NULL) != FDB_NO_ERR) return false;
+    if (!pram_store_ready()) return false;
     settings = config;
     for (unsigned slot = 0; slot < 2; ++slot) {
         manifest_t m;
-        if (read_blob(headers[slot], &m, sizeof(m)) && m.saved == CAL_POINTS &&
+        if (pram_store_read(headers[slot], &m, sizeof(m)) && m.saved == CAL_POINTS &&
             m.prefix_crc == m.crc && (!current.saved || (int32_t)(m.generation - current.generation) > 0)
             && restore(slot, &m)) {
             current = m;
@@ -126,7 +87,7 @@ calibration_result_t calibration_table_begin(uint32_t crc, calibration_progress_
         return CAL_OK;
     }
     unsigned slot = active ^ 1U;
-    if (!read_blob(headers[slot], &stage, sizeof(stage)) || stage.crc != crc ||
+    if (!pram_store_read(headers[slot], &stage, sizeof(stage)) || stage.crc != crc ||
         stage.generation != current.generation + 1U || stage.saved >= CAL_POINTS ||
         !restore(slot, &stage)) {
         stage = (manifest_t){current.generation + 1U, crc, 0, 0};
@@ -156,7 +117,7 @@ calibration_result_t calibration_table_write(uint32_t crc, uint16_t index,
         uint8_t *data = at(slot, stage.saved);
         size_t len = (next - stage.saved) * 4;
         uint32_t expected = fdb_calc_crc32(stage.prefix_crc, data, len);
-        if (!write_blob(key, data, len) || !read_blob(key, data, len) ||
+        if (!pram_store_write(key, data, len) || !pram_store_read(key, data, len) ||
             fdb_calc_crc32(stage.prefix_crc, data, len) != expected) return CAL_STORAGE;
         stage.saved = next;
         stage.prefix_crc = expected;
@@ -164,13 +125,13 @@ calibration_result_t calibration_table_write(uint32_t crc, uint16_t index,
             if (expected != crc) {
                 /* 拒绝错误整表，下次从零开始。 */
                 stage.saved = 0;
-                return write_blob(headers[slot], &stage, sizeof(stage)) ? CAL_TABLE_CRC : CAL_STORAGE;
+                return pram_store_write(headers[slot], &stage, sizeof(stage)) ? CAL_TABLE_CRC : CAL_STORAGE;
             }
             if (!restore(slot, &stage)) return CAL_STORAGE;
         }
         manifest_t check;
-        if (!write_blob(headers[slot], &stage, sizeof(stage)) ||
-            !read_blob(headers[slot], &check, sizeof(check)) ||
+        if (!pram_store_write(headers[slot], &stage, sizeof(stage)) ||
+            !pram_store_read(headers[slot], &check, sizeof(check)) ||
             memcmp(&check, &stage, sizeof(check))) return CAL_STORAGE;
         if (next == CAL_POINTS) {
             active = slot;
